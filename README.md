@@ -50,10 +50,10 @@ The home page also shows a "Fresh from our farm" strip and an "Order directly fr
 `assets/img/products/`. To add or change one, edit the card and keep the matching entry in `CATALOG` at the top of
 `assets/js/order.js` (id, name, unit, photo). Prices show "Price on request" until REAP approves them.
 
-**Switching on orders.** Until one of these is filled in at the top of `assets/js/order.js`, the order page tells the
+**Switching on orders.** Orders are currently sent by WhatsApp. If none of these were filled in at the top of `assets/js/order.js`, the order page tells the
 customer ordering is not switched on yet and shows the order list to copy:
 
-- `whatsappNumber` – digits only with country code. The order opens in WhatsApp, ready to send.
+- `whatsappNumber` – digits only with country code. The order opens in WhatsApp, ready to send. **Currently set**, so orders go to WhatsApp.
 - `email` – the order opens in the customer's email app, addressed to REAP.
 - `endpoint` – a form service URL (for example Formspree). If `FORM_ENDPOINT` in `assets/js/main.js` is set, it is used too.
 

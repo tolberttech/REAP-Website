@@ -10,7 +10,7 @@
      email           an address that receives orders by the customer's email app            */
 (function () {
   "use strict";
-  var CONFIG = { endpoint: "", whatsappNumber: "", email: "" };
+  var CONFIG = { endpoint: "", whatsappNumber: "231778956979", email: "" };
 
   /* Products that can be ordered. Keep in step with the cards on farm-products.html. */
   var CATALOG = {
