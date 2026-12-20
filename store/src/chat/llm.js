@@ -87,6 +87,19 @@ export function createLlm(cfg) {
       if (!res.ok) { const err = data?.error || {}; state.last_error = err.code || String(res.status); throw new LlmError(err.message || `HTTP ${res.status}`, { status: res.status, code: err.code || "", type: err.type || "" }); }
       return String(data?.text || "").trim();
     },
+    /** Find and count one kind of thing in a picture (POST /v1/images/find, Meta's SAM through Grandpa). At most 24 are returned. */
+    async findObjects({ image, find }) {
+      gate();
+      let res;
+      try { res = await fetch(`${cfg.grandpaBaseUrl}/images/find`, { method: "POST", headers: { ...headers(), "Content-Type": "application/json" }, body: JSON.stringify({ image, find, masks: false }), signal: AbortSignal.timeout(90_000) }); }
+      catch { state.last_error = "network"; throw new LlmError("network", { code: "network" }); }
+      noteHeaders(res.headers);
+      let data = {}; try { data = await res.json(); } catch { /* not JSON */ }
+      if (!res.ok) { const err = data?.error || {}; state.last_error = err.code || String(res.status); throw new LlmError(err.message || `HTTP ${res.status}`, { status: res.status, code: err.code || "", type: err.type || "" }); }
+      const objects = (Array.isArray(data.objects) ? data.objects : []).slice(0, 24).map((o) => ({ box: o.box, score: o.score })).filter((o) => o.box && [o.box.left, o.box.top, o.box.right, o.box.bottom].every(Number.isFinite));
+      const cost = Number(res.headers.get("x-grandpa-request-cost-usd"));
+      return { count: Number.isFinite(data.count) ? data.count : objects.length, objects, cost_usd: Number.isFinite(cost) ? cost : null };
+    },
     /** GET /v1/key is free and shows this key's credit or daily limits. Returned as the API sends it. */
     async keyInfo() {
       let res; try { res = await fetch(`${cfg.grandpaBaseUrl}/key`, { headers: headers(), signal: AbortSignal.timeout(20_000) }); } catch { throw new LlmError("network", { code: "network" }); }
@@ -137,7 +150,12 @@ export function createMockLlm() {
       if (m && hasTools) { let input = {}; try { input = m[2] ? JSON.parse(m[2]) : {}; } catch { /* empty */ } return { text: JSON.stringify({ tool: m[1], input }), finish: "stop" }; }
       return { text: `Mock reply: ${text.slice(0, 200)}`, finish: "stop" };
     },
-    speakCalls: [], listenCalls: [],
+    speakCalls: [], listenCalls: [], findCalls: [],
+    async findObjects({ image, find }) {
+      this.findCalls.push({ find, bytes: image.length, prefix: image.slice(0, 23) });
+      const objects = Array.from({ length: find === "many" ? 24 : 3 }, (_, i) => ({ box: { left: 10 + i * 20, top: 20, right: 40 + i * 20, bottom: 60 }, score: 0.9 }));
+      return { count: objects.length, objects, cost_usd: 0.004 };
+    },
     async transcribe({ audio, type, prompt }) { this.listenCalls.push({ bytes: audio.length, type, prompt }); return "What do you sell?"; },
     async speak({ text, voice, accent }) { this.speakCalls.push({ text, voice, accent }); return { audio: Buffer.from("ID3-mock-audio-" + text.length), type: "audio/mpeg" }; },
     async keyInfo() { return { mock: true }; },

@@ -10,9 +10,9 @@ import { getSettings, saveSettings, publicSettings } from "./settings.js";
 import * as products from "./products.js";
 import * as orders from "./orders.js";
 import * as enquiries from "./enquiries.js";
-import { saveImage, MAX_UPLOAD_BYTES, UPLOAD_PATH_RE, uploadExists } from "./images.js";
+import { prepareForCount, saveImage, MAX_UPLOAD_BYTES, UPLOAD_PATH_RE, uploadExists } from "./images.js";
 import { seedProducts } from "./seed.js";
-import { createLlm, describeLlmError } from "./chat/llm.js";
+import { createLlm, describeLlmError, LlmError } from "./chat/llm.js";
 import { readAloud, purgeVoiceCache, listen } from "./chat/voice.js";
 import { runTurn, customerChatsToday, purgeOldChats, loadHistory } from "./chat/engine.js";
 import { listPending, resolvePending } from "./chat/admin-tools.js";
@@ -245,6 +245,21 @@ export async function createApp(cfg) {
       res.json({ text: await listen({ llm, cfg, audio: req.body, type: req.headers["content-type"], countDaily: false }) });
     } catch (e) { next(e); }
   });
+  // Count things in a photo (stock, animals, crops). The photo is sent for counting and is not kept.
+  let countDay = "", countUsed = 0;
+  adminApi.post("/count", upload.single("photo"), asyncJson(async (req) => {
+    if (!llm) throw new UserError("Counting needs a GRANDPA_API_KEY on the server.", 503, "chat_unavailable");
+    const find = String(req.body?.find || "").replace(/\s+/g, " ").trim();
+    if (find.length < 2 || find.length > 40 || /[,;\n]/.test(find) || /\band\b|\bor\b/i.test(find)) throw new UserError("Name one kind of thing in a few words, like \"goat\", \"chicken\" or \"rice bag\". A list such as \"goats and chickens\" can't be counted together.");
+    if (!limiter.take("admincount", 30, 600_000)) throw new UserError("Please wait a minute before counting more photos.", 429, "rate_limited");
+    const day = new Date().toISOString().slice(0, 10); if (countDay !== day) { countDay = day; countUsed = 0; }
+    if (countUsed >= cfg.countDailyLimit) throw new UserError("The daily photo-count limit was reached. It resets at midnight UTC.", 429, "count_limit");
+    const prepared = await prepareForCount(req.file?.buffer);
+    let out; try { out = await llm.findObjects({ image: prepared.dataUrl, find }); } catch (e) { if (e instanceof LlmError) throw new UserError(describeLlmError(e, "admin"), e.status === 429 ? 429 : 502, "count_failed"); throw e; }
+    countUsed++;
+    audit(db, "admin", "count_photo", "count", find, String(out.count));
+    return { find, count: out.count, capped: out.count >= 24, width: prepared.width, height: prepared.height, boxes: out.objects.map((o) => ({ left: o.box.left, top: o.box.top, right: o.box.right, bottom: o.box.bottom, score: o.score })), cost_usd: out.cost_usd };
+  }));
   adminApi.post("/chat/test", asyncJson(async () => {
     if (!llm) throw new UserError("No GRANDPA_API_KEY is set on the server.", 503, "chat_unavailable");
     if (!limiter.take("aitest", 6, 300_000)) throw new UserError("Please wait a moment before testing again.", 429, "rate_limited");

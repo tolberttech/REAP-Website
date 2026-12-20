@@ -455,3 +455,20 @@ test("spoken questions: off by default, validated, capped, and the AI never gets
   const a = await fetch(`${s.base}/admin/api/transcribe`, { method: "POST", headers: { "Content-Type": "audio/webm", "X-Reap-Admin": "1", cookie: s.cookie }, body: audio }); assert.equal(a.status, 200);
   assert.equal((await fetch(`${s.base}/admin/api/transcribe`, { method: "POST", headers: { "Content-Type": "audio/webm", "X-Reap-Admin": "1" }, body: audio })).status, 401);
 });
+
+test("photo counter: validates what to count, shrinks the photo, returns boxes, warns at the 24 cap", async () => {
+  const jpg = await sharp({ create: { width: 4000, height: 3000, channels: 3, background: "#6a4" } }).jpeg().toBuffer();
+  const count = (find, buf = jpg, type = "image/jpeg") => { const f = new FormData(); f.append("find", find); f.append("photo", new Blob([buf], { type }), "p.jpg"); return s.call("POST", "/admin/api/count", { body: f }); };
+  s.llm.findCalls.length = 0;
+  const ok = await count("goat"); assert.equal(ok.status, 200);
+  assert.equal(ok.data.count, 3); assert.equal(ok.data.boxes.length, 3); assert.equal(ok.data.capped, false); assert.ok(ok.data.width <= 1400 && ok.data.height <= 1400);
+  assert.equal(Math.round((ok.data.width / ok.data.height) * 100), 133, "same shape as the original, so boxes line up");
+  assert.equal(s.llm.findCalls[0].prefix, "data:image/jpeg;base64,"); assert.ok(s.llm.findCalls[0].bytes < 1_700_000, "stays under the API size limit");
+  assert.equal((await count("many")).data.capped, true, "24 results means there may be more");
+  for (const bad of ["", "x", "goats and chickens", "rice, oil", "a".repeat(41)]) assert.equal((await count(bad)).status, 400, `rejects "${bad}"`);
+  assert.equal((await count("goat", Buffer.from("not an image at all, just text"))).status, 400);
+  const f = new FormData(); f.append("find", "goat"); f.append("photo", new Blob([jpg]), "p.jpg");
+  assert.equal((await fetch(`${s.base}/admin/api/count`, { method: "POST", headers: { "X-Reap-Admin": "1" }, body: f })).status, 401, "sign-in required");
+  const p = (await s.call("POST", "/admin/api/products", { json: { name: "Counted Goat", unit: "each", price: 50 } })).data.product;
+  assert.equal((await s.call("PATCH", `/admin/api/products/${p.id}`, { json: { stock_qty: ok.data.count } })).data.product.stock_qty, 3);
+});

@@ -45,3 +45,22 @@ export function readUploadBase64(dataDir, publicPath) {
   if (!uploadExists(dataDir, publicPath)) return null;
   return fs.readFileSync(path.join(dataDir, publicPath)).toString("base64");
 }
+
+/**
+ * Prepares a photo for counting: upright, no location data, at most 1400px, and small enough that the whole
+ * request stays under the API's 2 MB limit. Returns { dataUrl, width, height } (box positions come back in these pixels).
+ */
+export async function prepareForCount(buffer) {
+  if (!buffer || !buffer.length) throw new UserError("No photo was received.");
+  if (buffer.length > MAX_UPLOAD_BYTES) throw new UserError("That photo is too large. Please use one under 6 MB.");
+  if (!detectType(buffer)) throw new UserError("Please upload a JPG, PNG or WebP photo.");
+  try {
+    for (const [size, quality] of [[1400, 78], [1200, 70], [1000, 65], [800, 60]]) {
+      const { data, info } = await sharp(buffer, { limitInputPixels: 50_000_000 }).rotate()
+        .resize({ width: size, height: size, fit: "inside", withoutEnlargement: true }).flatten({ background: "#ffffff" }).jpeg({ quality, mozjpeg: true }).toBuffer({ resolveWithObject: true });
+      const dataUrl = `data:image/jpeg;base64,${data.toString("base64")}`;
+      if (dataUrl.length < 1_700_000) return { dataUrl, width: info.width, height: info.height };
+    }
+  } catch { throw new UserError("That photo could not be read. Try another one."); }
+  throw new UserError("That photo is too detailed to send. Try a smaller photo.");
+}

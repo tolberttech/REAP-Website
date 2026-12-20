@@ -178,7 +178,7 @@ async function products(v) {
   const list = h("div", { class: "list" });
   const search = h("input", { type: "search", placeholder: "Search products", value: state.productQuery, "aria-label": "Search products", oninput: (e) => { state.productQuery = e.target.value; clearTimeout(products.t); products.t = setTimeout(load, 250); } });
   const tabs = h("div", { class: "tabs", role: "tablist" }, ["active", "removed"].map((t) => h("button", { type: "button", class: state.productTab === t ? "on" : "", onclick: () => { state.productTab = t; render(); }, text: t === "active" ? "In the store" : "Removed" })));
-  v.append(h("div", { class: "head" }, h("h1", { text: "Products" }), h("span", { class: "spacer" }), h("button", { class: "btn", type: "button", onclick: () => productForm(), text: "+ Add product" })),
+  v.append(h("div", { class: "head" }, h("h1", { text: "Products" }), h("span", { class: "spacer" }), h("button", { class: "btn light", type: "button", onclick: () => countDialog(() => load()), text: "📷 Count from a photo" }), h("button", { class: "btn", type: "button", onclick: () => productForm(), text: "+ Add product" })),
     h("div", { class: "row", style: "margin-bottom:14px" }, tabs, h("div", { class: "grow" }, search)), list);
   async function load() {
     try {
@@ -211,6 +211,43 @@ async function deleteForever(p, reload) {
   const d = openDialog("Delete forever?", [h("p", { text: `This permanently deletes "${p.name}" and its photo. It cannot be undone. Orders already placed keep their own copy of the details.` }), h("label", { class: "field" }, `Type "${p.name}" to confirm`, input)],
     [h("button", { class: "btn ghost", type: "button", onclick: () => d.close(), text: "Cancel" }), go]);
   go.addEventListener("click", async () => { try { await api("POST", `/products/${p.id}/delete-forever`, { confirm: true }); d.close(); toast("Deleted."); reload(); } catch (e) { fail(e); } });
+}
+/** Count things (animals, bags, crops) in photos. The owner checks the number before it is used. */
+function countDialog(reload) {
+  let total = 0, photos = 0, capped = false;
+  const find = h("input", { type: "text", maxLength: 40, placeholder: "One kind of thing, e.g. goat, chicken, rice bag", "aria-label": "What to count" });
+  const prod = h("select", { "aria-label": "Product to update" }, h("option", { value: "", text: "Don't link to a product" }));
+  const file = h("input", { type: "file", accept: "image/*", class: "hidden" });
+  const status = h("p", { class: "muted small", role: "status" }); const stage = h("div", { class: "countstage" });
+  const totalIn = h("input", { type: "number", min: "0", step: "1", "aria-label": "Total count", value: "0" });
+  const result = h("div", { class: "hidden" });
+  const saveBtn = h("button", { class: "btn", type: "button", text: "Save as stock" });
+  api("GET", "/products").then((r) => r.products.forEach((x) => prod.append(h("option", { value: x.id, text: `${x.name} (now ${x.stock_qty ?? "not counted"})` })))).catch(() => {});
+  const pick = h("button", { class: "btn", type: "button", text: "📷 Choose a photo", onclick: () => { if (!find.value.trim()) { toast("First type what to count.", true); find.focus(); return; } file.click(); } });
+  file.addEventListener("change", async () => {
+    const f = file.files[0]; file.value = ""; if (!f) return;
+    pick.disabled = true; status.textContent = "Counting… this can take up to a minute.";
+    try {
+      const fd = new FormData(); fd.append("photo", f); fd.append("find", find.value.trim());
+      const r = await api("POST", "/count", fd, true);
+      const url = URL.createObjectURL(f); const wrap = h("div", { class: "countpic" });
+      const img = h("img", { src: url, alt: `Photo with ${r.count} ${r.find} marked` }); wrap.append(img);
+      r.boxes.forEach((b, i) => { const box = h("span", { class: "cbox", title: `#${i + 1}` }); box.style.left = (b.left / r.width * 100) + "%"; box.style.top = (b.top / r.height * 100) + "%"; box.style.width = ((b.right - b.left) / r.width * 100) + "%"; box.style.height = ((b.bottom - b.top) / r.height * 100) + "%"; wrap.append(box); });
+      stage.append(h("div", { class: "countitem" }, wrap, h("div", { class: "small" }, `Photo ${photos + 1}: found ${r.count}`, r.cost_usd !== null && r.cost_usd !== undefined ? ` (cost US$${Number(r.cost_usd).toFixed(3)})` : "")));
+      photos++; total += r.count; capped = capped || r.capped; totalIn.value = String(total); result.classList.remove("hidden"); find.disabled = true;
+      status.textContent = r.capped ? "The counter shows at most 24 per photo, so this photo may hold more. Take photos of smaller sections and add them up." : r.count === 0 ? "Nothing found. Try a closer photo, or name it differently (e.g. \"goat\" instead of \"animal\")." : "Check the boxes match what you see, fix the total if needed, then save it.";
+    } catch (e) { status.textContent = ""; fail(e); } finally { pick.disabled = false; pick.textContent = "📷 Add another photo"; }
+  });
+  saveBtn.addEventListener("click", async () => {
+    if (!prod.value) { toast("Choose which product this stock is for.", true); return; }
+    const n = Number(totalIn.value); if (!Number.isInteger(n) || n < 0) { toast("The total must be a whole number.", true); return; }
+    saveBtn.disabled = true; try { await api("PATCH", `/products/${prod.value}`, { stock_qty: n }); toast("Stock saved."); dlg.close(); reload?.(); } catch (e) { fail(e); saveBtn.disabled = false; }
+  });
+  result.append(h("div", { class: "grid2" }, h("label", { class: "field" }, "Total counted (you can correct it)", totalIn), h("label", { class: "field" }, "Save it as the stock of", prod)), saveBtn);
+  const { dlg } = openDialog("Count from a photo", [
+    h("p", { class: "muted small", text: "Take a clear photo, type what to count (one kind of thing), and the box marks each one it finds. The count is a helper: check it yourself before saving. Photos are sent to Grandpa AI (processed by Meta) and are not kept. Don't photograph people without their agreement." }),
+    h("label", { class: "field" }, "What should I count?", find), h("div", { class: "row" }, pick, file), status, stage, result,
+  ]);
 }
 function productForm(p, reload) {
   const isNew = !p; p = p || { name: "", category: state.categories[0] || "crops", unit: "", price: null, currency: "USD", availability: "available", stock_qty: null, description: "", visible: true, featured: false, image: null };
