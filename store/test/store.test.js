@@ -438,3 +438,20 @@ test("voice: off by default; reads only what the assistant said; cached; capped;
   const noauth = await fetch(`${s.base}/admin/api/speak`, { method: "POST", headers: { "Content-Type": "application/json", "X-Reap-Admin": "1" }, body: JSON.stringify({ text: "hi" }) });
   assert.equal(noauth.status, 401);
 });
+
+test("spoken questions: off by default, validated, capped, and the AI never gets the recording", async () => {
+  const audio = Buffer.alloc(2000, 1);
+  const ask = (body = audio, type = "audio/webm;codecs=opus") => fetch(`${s.base}/api/public/transcribe`, { method: "POST", headers: { "Content-Type": type }, body });
+  assert.equal((await ask()).status, 503, "off until the owner turns it on");
+  assert.equal((await s.call("PUT", "/admin/api/settings", { json: { voice_input: true } })).status, 200);
+  assert.equal((await s.pub("GET", "/api/public/config")).data.voice_input, true);
+  s.llm.listenCalls.length = 0;
+  const ok = await ask(); assert.equal(ok.status, 200); assert.equal((await ok.json()).text, "What do you sell?");
+  assert.equal(s.llm.listenCalls[0].type, "audio/webm"); assert.equal(s.llm.listenCalls[0].bytes, 2000);
+  assert.ok(!/Mercy|0775/.test(s.llm.listenCalls[0].prompt), "only a generic hint is sent along");
+  assert.equal((await ask(Buffer.alloc(100, 1))).status, 400, "too short");
+  assert.equal((await ask(audio, "text/html")).status, 415, "only audio types");
+  assert.equal((await ask(Buffer.alloc(4_100_000, 1))).status, 413, "too long");
+  const a = await fetch(`${s.base}/admin/api/transcribe`, { method: "POST", headers: { "Content-Type": "audio/webm", "X-Reap-Admin": "1", cookie: s.cookie }, body: audio }); assert.equal(a.status, 200);
+  assert.equal((await fetch(`${s.base}/admin/api/transcribe`, { method: "POST", headers: { "Content-Type": "audio/webm", "X-Reap-Admin": "1" }, body: audio })).status, 401);
+});

@@ -21,6 +21,29 @@ function h(tag, props, ...kids) {
   return el;
 }
 /** Text with order references (OR-2026-0001) turned into buttons that open the order. */
+/** Records a spoken message and returns its words (or throws). */
+function micButton(onText) {
+  let rec = null, chunks = [], timer = null;
+  const btn = h("button", { class: "btn ghost", type: "button", title: "Speak your message", "aria-label": "Speak your message", text: "🎤" });
+  const set = (t, dis) => { btn.textContent = t; btn.disabled = !!dis; };
+  btn.addEventListener("click", async () => {
+    if (rec) { clearTimeout(timer); rec.stop(); return; }
+    if (!window.MediaRecorder || !navigator.mediaDevices) return toast("This browser can't record sound.", true);
+    let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return toast("Please allow microphone access.", true); }
+    const type = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find((t) => MediaRecorder.isTypeSupported?.(t)) || "";
+    rec = type ? new MediaRecorder(stream, { mimeType: type }) : new MediaRecorder(stream); chunks = [];
+    rec.addEventListener("dataavailable", (e) => { if (e.data?.size) chunks.push(e.data); });
+    rec.addEventListener("stop", async () => {
+      const mime = rec.mimeType || type || "audio/webm"; rec = null; stream.getTracks().forEach((t) => t.stop()); set("…", true);
+      try {
+        const res = await fetch("/admin/api/transcribe", { method: "POST", headers: { "X-Reap-Admin": "1", "Content-Type": mime }, credentials: "same-origin", body: new Blob(chunks, { type: mime }) });
+        const d = await res.json().catch(() => ({})); if (!res.ok) throw new Error(d.error || "I couldn't understand that."); onText(d.text);
+      } catch (e) { toast(e.message, true); } finally { set("🎤"); }
+    });
+    rec.start(); set("⏹"); timer = setTimeout(() => rec?.stop(), 45000);
+  });
+  return btn;
+}
 let adminAudio = null, adminAudioBtn = null;
 function stopAdminVoice() { if (adminAudio) { adminAudio.pause(); adminAudio = null; } if (adminAudioBtn) { adminAudioBtn.textContent = "🔊 Listen"; adminAudioBtn = null; } }
 function listenBtn(text) {
@@ -338,7 +361,7 @@ async function assistant(v) {
   const attach = h("div", { class: "attach" }); const file = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", class: "hidden", onchange: upload });
   const sendBtn = h("button", { class: "btn", type: "button", onclick: send, text: "Send" });
   const chips = h("div", { class: "chips" }, SUGGEST.map((s) => h("button", { class: "chip", type: "button", onclick: () => { input.value = s; input.focus(); if (!s.endsWith(": ")) send(); }, text: s })));
-  v.append(h("div", { class: "card chat" }, msgs, chips, h("div", { class: "chatbar" }, attach, h("div", { class: "row" }, h("button", { class: "btn ghost", type: "button", title: "Attach a photo", "aria-label": "Attach a photo", onclick: () => file.click(), text: "📷" }), file, h("div", { class: "grow" }, input), sendBtn))));
+  v.append(h("div", { class: "card chat" }, msgs, chips, h("div", { class: "chatbar" }, attach, h("div", { class: "row" }, h("button", { class: "btn ghost", type: "button", title: "Attach a photo", "aria-label": "Attach a photo", onclick: () => file.click(), text: "📷" }), file, state.me.chat ? micButton((t) => { input.value = (input.value ? input.value + " " : "") + t; input.focus(); }) : null, h("div", { class: "grow" }, input), sendBtn))));
 
   function draw() {
     clear(msgs);
@@ -393,6 +416,7 @@ async function settings(v) {
   const persona = h("select", {}, ["business", "farming", "general", "culture", "homework"].map((x) => h("option", { value: x, selected: s.grandpa_persona === x, text: x })));
   const language = h("select", {}, [["english", "English"], ["liberian-english", "Liberian English"], ["kpelle", "Kpelle"], ["vai", "Vai"], ["bassa", "Bassa"]].map(([x, l]) => h("option", { value: x, selected: s.grandpa_language === x, text: l })));
   const voiceOn = h("input", { type: "checkbox", checked: s.voice_enabled });
+  const voiceIn = h("input", { type: "checkbox", checked: s.voice_input });
   const voiceName = h("select", {}, [["onyx", "Onyx (man)"], ["cedar", "Cedar (man)"], ["ash", "Ash (man)"], ["ballad", "Ballad (man)"], ["verse", "Verse (man)"], ["marin", "Marin (woman)"], ["coral", "Coral (woman)"], ["sage", "Sage (woman)"], ["shimmer", "Shimmer (woman)"]].map(([x, l]) => h("option", { value: x, selected: s.voice_name === x, text: l })));
   const voiceAccent = h("select", {}, [["light", "Light Liberian accent"], ["full", "Strong Liberian accent"], ["off", "No accent"]].map(([x, l]) => h("option", { value: x, selected: s.voice_accent === x, text: l })));
   const ai = r.ai || {}; const aiResult = h("div", { class: "small muted grow", role: "status" });
@@ -420,7 +444,7 @@ async function settings(v) {
     err.classList.add("hidden"); save.disabled = true;
     try {
       await api("PUT", "/settings", { business_name: nameE.value, about: aboutE.value, whatsapp_number: waE.value, contact_email: emE.value, hours: hrE.value, delivery_info: dvE.value,
-        categories: catE.value.split(",").map((x) => x.trim()).filter(Boolean), chat_enabled: chatOn.checked, bot_greeting: grE.value, grandpa_persona: persona.value, grandpa_language: language.value, voice_enabled: voiceOn.checked, voice_name: voiceName.value, voice_accent: voiceAccent.value, payment_methods: methods });
+        categories: catE.value.split(",").map((x) => x.trim()).filter(Boolean), chat_enabled: chatOn.checked, bot_greeting: grE.value, grandpa_persona: persona.value, grandpa_language: language.value, voice_enabled: voiceOn.checked, voice_input: voiceIn.checked, voice_name: voiceName.value, voice_accent: voiceAccent.value, payment_methods: methods });
       toast("Settings saved.");
     } catch (x) { err.textContent = x.message; err.classList.remove("hidden"); window.scrollTo({ top: 0, behavior: "smooth" }); }
     save.disabled = false;
@@ -435,6 +459,8 @@ async function settings(v) {
         h("label", { class: "field" }, "Customer assistant language", language, h("span", { class: "hint", text: "English, Liberian English, Kpelle, Vai or Bassa." }))),
       h("label", { class: "check" }, voiceOn, "Let customers listen to answers (adds a Listen button)"),
       h("p", { class: "muted small", text: "Reading aloud costs about US$0.03 per 1,000 characters (roughly 1 to 3 US cents an answer) and uses your Grandpa AI credit, only when someone presses Listen. Repeats are free." }),
+      h("label", { class: "check" }, voiceIn, "Let customers speak their questions (adds a microphone button)"),
+      h("p", { class: "muted small", text: "Listening costs about US$0.006 a minute (at least 10 seconds a call, so under a cent a question). The customer sees the words and can fix them before sending. Recordings are sent to Grandpa AI for transcription and are not stored by the store. Browsers only allow the microphone on secure (https) websites." }),
       h("div", { class: "grid2" }, h("label", { class: "field" }, "Voice", voiceName), h("label", { class: "field" }, "Accent", voiceAccent)),
       h("div", { class: "row" }, h("button", { class: "btn light small", type: "button", onclick: testAi, text: "Test the connection" }), aiResult)),
     h("div", { class: "card" }, h("h2", { text: "Change password" }), h("div", { class: "grid3" }, h("label", { class: "field", }, "Current password", cur), h("label", { class: "field" }, "New password (10+ characters)", nw), h("label", { class: "field" }, "Repeat new password", nw2)),

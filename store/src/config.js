@@ -27,6 +27,8 @@ export function loadConfig(env = process.env) {
     // Grandpa AI allows 20 requests a minute per key, shared by every visitor and the admin assistant.
     llmPerMinute: int(env.GRANDPA_REQUESTS_PER_MINUTE, 18),
     // Reading aloud costs about US$0.03 per 1,000 characters, so it is capped per day.
+    // Spoken questions cost about US$0.001 each; capped per day.
+    listenDailyLimit: int(env.LISTEN_DAILY_LIMIT, 300),
     voiceDailyLimit: int(env.VOICE_DAILY_LIMIT, 150),
     customerDailyLimit: int(env.CUSTOMER_CHAT_DAILY_LIMIT, 300),
     // Many customers can share one mobile-network address, so this is generous; it only stops floods.

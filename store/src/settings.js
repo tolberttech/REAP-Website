@@ -22,6 +22,7 @@ export const DEFAULT_SETTINGS = {
   grandpa_persona: "business",
   grandpa_language: "english",
   voice_enabled: false,
+  voice_input: false,
   voice_name: "onyx",
   voice_accent: "light",
   bot_greeting: "Hi! I'm REAP's AI assistant. I can help with our farm products, orders and questions about REAP. How can I help?",
@@ -56,7 +57,7 @@ export function validateSettings(patch) {
       if (!VOICES.includes(v)) throw new UserError(`Voice must be one of: ${VOICES.join(", ")}.`); clean[k] = v;
     } else if (k === "voice_accent") {
       if (!ACCENTS.includes(v)) throw new UserError(`Accent must be one of: ${ACCENTS.join(", ")}.`); clean[k] = v;
-    } else if (k === "chat_enabled" || k === "voice_enabled") {
+    } else if (k === "chat_enabled" || k === "voice_enabled" || k === "voice_input") {
       clean[k] = !!v;
     } else if (k === "categories") {
       if (!Array.isArray(v) || v.length < 1 || v.length > 20) throw new UserError("Categories must be a list of 1 to 20 names.");
@@ -96,6 +97,7 @@ export function publicSettings(s, chatAvailable) {
     business_name: s.business_name, whatsapp_number: s.whatsapp_number, hours: s.hours, delivery_info: s.delivery_info,
     categories: s.categories, chat_enabled: !!(s.chat_enabled && chatAvailable), bot_greeting: s.bot_greeting,
     voice_enabled: !!(s.voice_enabled && s.chat_enabled && chatAvailable),
+    voice_input: !!(s.voice_input && s.chat_enabled && chatAvailable),
     payment_methods: s.payment_methods.filter((m) => m.enabled).map((m) => ({ id: m.id, label: m.label })),
   };
 }

@@ -82,6 +82,8 @@ Publish the website. From then on products come from the store, orders are saved
 
 **Voice replies (optional).** In **Settings > Chat assistants**, tick "Let customers listen to answers" and pick a voice and accent. Answers then get a **Listen** button (the admin assistant has one too). It uses Grandpa AI's read-aloud service, which costs about US$0.03 per 1,000 characters (a typical answer is 1 to 3 US cents), only when someone presses the button, and repeats are cached for free. It is off by default. Visitors can only have text read that the assistant actually said in their own chat, so nobody can use your credit as a free text-to-speech service. `VOICE_DAILY_LIMIT` (default 150) caps new readings per day. Grandpa AI processes the audio through OpenAI.
 
+**Spoken questions (optional).** Tick "Let customers speak their questions" in the same card. The chat then shows a microphone button: the visitor records a question (up to 45 seconds), it is turned into words, and the words appear in the message box so they can fix them before pressing Send. The admin assistant gets a microphone too. Listening costs about US$0.006 a minute (at least 10 seconds a call, so under a cent a question). Recordings go straight to Grandpa AI for transcription and are never saved by the store. Browsers only allow microphones on secure (https) websites, so use https. `LISTEN_DAILY_LIMIT` (default 300) caps spoken questions per day.
+
 **Privacy.** Chat messages are sent to Grandpa AI (Tolbert Innovation Hub). Tell staff not to type passwords or card numbers.
 
 ## Using the admin assistant

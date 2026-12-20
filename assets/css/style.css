@@ -845,3 +845,11 @@ a.chat-chip { text-decoration: none; color: inherit; display: inline-block; }
 .chat-listen { display: inline-flex; align-items: center; gap: 4px; margin: 8px 0 0; padding: 4px 10px; border: 1px solid var(--green-dark, #0E7C2B); border-radius: 999px; background: #fff; color: var(--green-dark, #0E7C2B); font: 600 .78rem/1.2 inherit; font-family: inherit; cursor: pointer; }
 .chat-listen:hover, .chat-listen.is-on { background: var(--green-dark, #0E7C2B); color: #fff; }
 .chat-listen:disabled { opacity: .6; cursor: progress; }
+
+/* Microphone button for spoken questions */
+.chat-mic { flex: 0 0 auto; width: 42px; height: 42px; border: 1px solid #cfd8d2; border-radius: 12px; background: #fff; font-size: 1.1rem; cursor: pointer; }
+.chat-mic:hover { background: #eef7f0; }
+.chat-mic.is-rec { background: #d93025; border-color: #d93025; color: #fff; animation: chat-pulse 1.2s ease-in-out infinite; }
+.chat-mic:disabled { opacity: .6; cursor: progress; }
+@keyframes chat-pulse { 50% { box-shadow: 0 0 0 6px rgba(217,48,37,.25); } }
+@media (prefers-reduced-motion: reduce) { .chat-mic.is-rec { animation: none; } }

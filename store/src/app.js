@@ -13,7 +13,7 @@ import * as enquiries from "./enquiries.js";
 import { saveImage, MAX_UPLOAD_BYTES, UPLOAD_PATH_RE, uploadExists } from "./images.js";
 import { seedProducts } from "./seed.js";
 import { createLlm, describeLlmError } from "./chat/llm.js";
-import { readAloud, purgeVoiceCache } from "./chat/voice.js";
+import { readAloud, purgeVoiceCache, listen } from "./chat/voice.js";
 import { runTurn, customerChatsToday, purgeOldChats, loadHistory } from "./chat/engine.js";
 import { listPending, resolvePending } from "./chat/admin-tools.js";
 import { parseToolCall } from "./chat/engine.js";
@@ -129,6 +129,15 @@ export async function createApp(cfg) {
       res.set({ "Content-Type": out.type, "Cache-Control": "private, max-age=3600", "Content-Length": out.audio.length }).end(out.audio);
     } catch (e) { next(e); }
   });
+  // Spoken question: the recording is the request body; the answer is just the words, which the visitor can edit before sending.
+  publicApi.post("/public/transcribe", express.raw({ type: () => true, limit: "4mb" }), async (req, res, next) => {
+    try {
+      const s = getSettings(db);
+      if (!llm || !s.chat_enabled || !s.voice_input) throw new UserError("Voice questions are not available right now. Please type your question.", 503, "voice_unavailable");
+      if (!limiter.take(`listen:${ipKey(req)}`, 20, 600_000)) throw new UserError("Please wait a little before asking more spoken questions.", 429, "rate_limited");
+      res.json({ text: await listen({ llm, cfg, audio: req.body, type: req.headers["content-type"] }) });
+    } catch (e) { next(e); }
+  });
   app.use("/api", publicApi);
   app.get("/api/health", (req, res) => res.json({ ok: true, chat: !!llm }));
 
@@ -227,6 +236,13 @@ export async function createApp(cfg) {
       const s = getSettings(db);
       const out = await readAloud({ llm, cfg, text: typeof req.body?.text === "string" ? req.body.text : "", voice: s.voice_name, accent: s.voice_accent, countDaily: false });
       res.set({ "Content-Type": out.type, "Content-Length": out.audio.length, "Cache-Control": "private, no-store" }).end(out.audio);
+    } catch (e) { next(e); }
+  });
+  adminApi.post("/transcribe", express.raw({ type: () => true, limit: "4mb" }), async (req, res, next) => {
+    try {
+      if (!llm) throw new UserError("Voice needs a GRANDPA_API_KEY on the server.", 503, "chat_unavailable");
+      if (!limiter.take("adminlisten", 40, 600_000)) throw new UserError("Slow down a little.", 429, "rate_limited");
+      res.json({ text: await listen({ llm, cfg, audio: req.body, type: req.headers["content-type"], countDaily: false }) });
     } catch (e) { next(e); }
   });
   adminApi.post("/chat/test", asyncJson(async () => {

@@ -99,7 +99,12 @@
     var msgs = el("div", "chat-msgs"); msgs.setAttribute("aria-live", "polite");
     var chips = el("div", "chat-chips");
     var form = el("form", "chat-form"); var input = el("textarea"); input.rows = 1; input.maxLength = 600; input.placeholder = "Ask a question…"; input.setAttribute("aria-label", "Your question");
-    var send = el("button", "chat-send", "Send"); send.type = "submit"; form.appendChild(input); form.appendChild(send);
+    var send = el("button", "chat-send", "Send"); send.type = "submit";
+    var mic = null;
+    if (conf.voice_input && window.MediaRecorder && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      mic = el("button", "chat-mic", "\uD83C\uDFA4"); mic.type = "button"; mic.setAttribute("aria-label", "Speak your question"); mic.title = "Speak your question";
+    }
+    form.appendChild(input); if (mic) form.appendChild(mic); form.appendChild(send);
     var foot = el("div", "chat-foot");
     if (conf.whatsapp_number) { var wa = el("a", "", "Prefer a person? Message us on WhatsApp"); wa.href = "https://wa.me/" + String(conf.whatsapp_number).replace(/\D/g, ""); wa.target = "_blank"; wa.rel = "noopener"; foot.appendChild(wa); }
     panel.appendChild(head); panel.appendChild(msgs); panel.appendChild(chips); panel.appendChild(form); panel.appendChild(foot);
@@ -224,7 +229,32 @@
         .catch(function (e) { var m = e.status ? e.message : "I couldn't reach the assistant. Please try again, or message us on WhatsApp."; chat.msgs.push({ role: "assistant", content: m, err: true }); return { text: m, ok: false }; })
         .then(function (reply) { chat.busy = false; send.disabled = false; showTyping(false); bubble("assistant", reply.text, reply.ok); persist(); input.focus(); });
     }
-    form.addEventListener("submit", function (e) { e.preventDefault(); ask(input.value); });
+    /* ----- spoken questions: record, turn into words, let the visitor check them, then send ----- */
+    if (mic) {
+      var rec = null, recTimer = null, chunks = [];
+      var setMic = function (state, label) { mic.classList.toggle("is-rec", state === "rec"); mic.disabled = state === "busy"; mic.textContent = state === "rec" ? "\u23F9" : state === "busy" ? "\u2026" : "\uD83C\uDFA4"; if (label) input.placeholder = label; };
+      var IDLE = input.placeholder;
+      var finish = function (type) {
+        var blob = new Blob(chunks, { type: type || "audio/webm" }); chunks = []; setMic("busy", "Writing down what you said\u2026");
+        fetch(API + "/api/public/transcribe", { method: "POST", headers: { "Content-Type": blob.type || "audio/webm" }, body: blob })
+          .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { if (!r.ok) throw new Error(d.error || "I couldn't understand that. Please type your question."); return d.text; }); })
+          .then(function (t) { input.value = t; input.focus(); setMic("idle", "Check your question, then press Send"); })
+          .catch(function (e) { setMic("idle", IDLE); bubble("assistant", e.message); });
+      };
+      mic.addEventListener("click", function () {
+        if (rec) { clearTimeout(recTimer); rec.stop(); return; }
+        navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+          var types = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"], type = "";
+          for (var i = 0; i < types.length; i++) { if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(types[i])) { type = types[i]; break; } }
+          rec = type ? new MediaRecorder(stream, { mimeType: type }) : new MediaRecorder(stream); chunks = [];
+          rec.addEventListener("dataavailable", function (e) { if (e.data && e.data.size) chunks.push(e.data); });
+          rec.addEventListener("stop", function () { var t = rec.mimeType || type; rec = null; stream.getTracks().forEach(function (tr) { tr.stop(); }); finish(t); });
+          rec.start(); setMic("rec", "Listening\u2026 press the square to stop");
+          recTimer = setTimeout(function () { if (rec) rec.stop(); }, 45000);
+        }).catch(function () { bubble("assistant", "I can't use the microphone. Please allow microphone access in your browser, or type your question."); });
+      });
+    }
+    form.addEventListener("submit", function (e) { e.preventDefault(); ask(input.value); if (mic) input.placeholder = "Ask a question\u2026"; });
     input.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(input.value); } });
     function toggle(force) {
       open = typeof force === "boolean" ? force : !open; panel.hidden = !open; launcher.hidden = open && window.innerWidth < 640; launcher.setAttribute("aria-expanded", String(open));

@@ -73,6 +73,20 @@ export function createLlm(cfg) {
       if (!audio.length || audio.length > 5_000_000) throw new LlmError("bad audio", { status: 502, code: "bad_audio" });
       return { audio, type: "audio/mpeg" };
     },
+    /** Speech to text (POST /v1/audio/transcriptions). About US$0.006 a minute, at least 10 seconds a call. Returns the words. */
+    async transcribe({ audio, type, prompt = "" }) {
+      gate();
+      const ext = /ogg/.test(type) ? "ogg" : /mp4|m4a|aac/.test(type) ? "m4a" : /mpeg|mp3/.test(type) ? "mp3" : /wav/.test(type) ? "wav" : "webm";
+      const form = new FormData(); form.append("file", new Blob([audio], { type }), `question.${ext}`); form.append("model", "grandpa-listen"); form.append("response_format", "json");
+      if (prompt) form.append("prompt", prompt.slice(0, 500));
+      let res;
+      try { res = await fetch(`${cfg.grandpaBaseUrl}/audio/transcriptions`, { method: "POST", headers: headers(), body: form, signal: AbortSignal.timeout(60_000) }); }
+      catch { state.last_error = "network"; throw new LlmError("network", { code: "network" }); }
+      noteHeaders(res.headers);
+      let data = {}; try { data = await res.json(); } catch { /* not JSON */ }
+      if (!res.ok) { const err = data?.error || {}; state.last_error = err.code || String(res.status); throw new LlmError(err.message || `HTTP ${res.status}`, { status: res.status, code: err.code || "", type: err.type || "" }); }
+      return String(data?.text || "").trim();
+    },
     /** GET /v1/key is free and shows this key's credit or daily limits. Returned as the API sends it. */
     async keyInfo() {
       let res; try { res = await fetch(`${cfg.grandpaBaseUrl}/key`, { headers: headers(), signal: AbortSignal.timeout(20_000) }); } catch { throw new LlmError("network", { code: "network" }); }
@@ -123,7 +137,8 @@ export function createMockLlm() {
       if (m && hasTools) { let input = {}; try { input = m[2] ? JSON.parse(m[2]) : {}; } catch { /* empty */ } return { text: JSON.stringify({ tool: m[1], input }), finish: "stop" }; }
       return { text: `Mock reply: ${text.slice(0, 200)}`, finish: "stop" };
     },
-    speakCalls: [],
+    speakCalls: [], listenCalls: [],
+    async transcribe({ audio, type, prompt }) { this.listenCalls.push({ bytes: audio.length, type, prompt }); return "What do you sell?"; },
     async speak({ text, voice, accent }) { this.speakCalls.push({ text, voice, accent }); return { audio: Buffer.from("ID3-mock-audio-" + text.length), type: "audio/mpeg" }; },
     async keyInfo() { return { mock: true }; },
   };
