@@ -1,0 +1,31 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+function list(v) { return (v || "").split(",").map((s) => s.trim().replace(/\/+$/, "")).filter(Boolean); }
+function int(v, d) { const n = parseInt(v, 10); return Number.isFinite(n) && n > 0 ? n : d; }
+
+/** Reads settings from the environment at call time so tests can change them. */
+export function loadConfig(env = process.env) {
+  const production = env.NODE_ENV === "production";
+  const provider = env.CHAT_PROVIDER || (env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN ? "anthropic" : "off");
+  return {
+    production,
+    port: int(env.PORT, 8080),
+    dataDir: path.resolve(env.DATA_DIR || path.join(here, "..", "data")),
+    adminPassword: env.ADMIN_PASSWORD || "",
+    sessionSecret: env.SESSION_SECRET || "",
+    allowedOrigins: list(env.ALLOWED_ORIGINS || "http://localhost:8000,http://127.0.0.1:8000"),
+    trustProxy: env.TRUST_PROXY === "1",
+    secureCookies: env.SECURE_COOKIES ? env.SECURE_COOKIES === "1" : production,
+    chatProvider: provider, // "anthropic" | "mock" | "off"
+    customerModel: env.CUSTOMER_BOT_MODEL || "claude-opus-5-5",
+    adminModel: env.ADMIN_BOT_MODEL || "claude-opus-5-5",
+    customerDailyLimit: int(env.CUSTOMER_CHAT_DAILY_LIMIT, 300),
+    // Many customers can share one mobile-network address, so this is generous; it only stops floods.
+    orderLimitPerHour: int(env.ORDER_LIMIT_PER_HOUR, 20),
+    chatRatePer5Min: int(env.CHAT_RATE_PER_5MIN, 30),
+    serveSiteDir: env.SERVE_SITE_DIR ? path.resolve(env.SERVE_SITE_DIR) : "",
+  };
+}

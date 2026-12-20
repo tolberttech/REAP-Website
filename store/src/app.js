@@ -1,0 +1,226 @@
+import express from "express";
+import multer from "multer";
+import path from "node:path";
+import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { openDb, audit } from "./db.js";
+import { UserError } from "./errors.js";
+import { hashPassword, verifyPassword, checkPasswordStrength, signSession, readSession, parseCookies, createLimiter, sha, normalizePhone } from "./security.js";
+import { getSettings, saveSettings, publicSettings } from "./settings.js";
+import * as products from "./products.js";
+import * as orders from "./orders.js";
+import * as enquiries from "./enquiries.js";
+import { saveImage, MAX_UPLOAD_BYTES, UPLOAD_PATH_RE, uploadExists } from "./images.js";
+import { seedProducts } from "./seed.js";
+import { createLlm } from "./chat/llm.js";
+import { runTurn, customerChatsToday, purgeOldChats, loadHistory } from "./chat/engine.js";
+import { listPending, resolvePending } from "./chat/admin-tools.js";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const SESSION_MS = 12 * 3600_000;
+
+export async function createApp(cfg) {
+  const db = openDb(cfg.dataDir);
+  const limiter = createLimiter();
+  const llm = createLlm(cfg);
+  const secret = cfg.sessionSecret || crypto.randomBytes(32).toString("hex");
+  if (!cfg.sessionSecret) console.warn("[store] SESSION_SECRET is not set: admin sessions will end whenever the server restarts.");
+
+  // First run: create the admin account.
+  if (!db.prepare("SELECT 1 FROM admin WHERE id = 1").get()) {
+    let pw = cfg.adminPassword;
+    if (!pw) {
+      if (cfg.production) throw new Error("ADMIN_PASSWORD must be set for the first start.");
+      pw = crypto.randomBytes(9).toString("base64url");
+      console.warn(`[store] No ADMIN_PASSWORD set. Temporary admin password for this new database: ${pw}`);
+    }
+    checkPasswordStrength(pw);
+    db.prepare("INSERT INTO admin (id, password_hash, pw_version, updated_at) VALUES (1, ?, 1, ?)").run(hashPassword(pw), new Date().toISOString());
+  }
+  await seedProducts(db, cfg.dataDir);
+  purgeOldChats(db);
+
+  const app = express();
+  app.disable("x-powered-by");
+  if (cfg.trustProxy) app.set("trust proxy", 1);
+  app.use(express.json({ limit: "100kb" }));
+  app.use((req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    next();
+  });
+  const ipKey = (req) => sha(`${req.ip}|${secret}`).slice(0, 16);
+  const asyncJson = (fn) => async (req, res, next) => { try { res.json(await fn(req, res)); } catch (e) { next(e); } };
+
+  /* ------------------------------ uploads (photos) ------------------------------ */
+  app.use("/uploads", express.static(path.join(cfg.dataDir, "uploads"), {
+    index: false, dotfiles: "deny", maxAge: "365d", immutable: true,
+    setHeaders: (res) => { res.setHeader("Cross-Origin-Resource-Policy", "cross-origin"); res.setHeader("Content-Type", "image/jpeg"); },
+  }));
+
+  /* ------------------------------ public API (used by the website) ------------------------------ */
+  const publicApi = express.Router();
+  publicApi.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin && cfg.allowedOrigins.includes(origin)) {
+      res.setHeader("Access-Control-Allow-Origin", origin); res.setHeader("Vary", "Origin");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type"); res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS"); res.setHeader("Access-Control-Max-Age", "600");
+    }
+    if (req.method === "OPTIONS") return res.sendStatus(204);
+    next();
+  });
+  const chatAvailable = () => !!llm;
+  publicApi.get("/public/config", asyncJson(() => publicSettings(getSettings(db), chatAvailable())));
+  publicApi.get("/public/products", asyncJson(() => ({ products: products.listPublic(db) })));
+
+  publicApi.post("/public/orders", asyncJson((req, res) => {
+    if (!limiter.take(`order:${ipKey(req)}`, cfg.orderLimitPerHour, 3600_000)) throw new UserError("Too many orders from this connection. Please try again later or contact REAP.", 429, "rate_limited");
+    const b = req.body || {}, c = b.customer || {}, d = b.delivery || {};
+    const o = orders.createOrder(db, {
+      customer_name: c.name, phone: c.phone, email: c.email, customer_type: c.type,
+      delivery_method: d.method === "pickup" ? "pickup" : "delivery", address: d.address, needed_when: d.when, call_time: d.call_time,
+      notes: b.notes, items: b.items,
+    }, { source: "website", actor: "customer (website)" });
+    res.status(201);
+    return { order: { ...orders.customerView(o), customer_name: o.customer_name }, whatsapp_number: getSettings(db).whatsapp_number };
+  }));
+  publicApi.post("/public/orders/lookup", asyncJson((req) => {
+    if (limiter.count(`lookup:${ipKey(req)}`, 3600_000) >= 8) throw new UserError("Too many unsuccessful lookups. Please wait a while.", 429, "rate_limited");
+    try { return { order: orders.customerView(orders.getOrderForCustomer(db, req.body?.ref, req.body?.phone)) }; }
+    catch (e) { if (e instanceof UserError && e.status === 404) limiter.record(`lookup:${ipKey(req)}`); throw e; }
+  }));
+  publicApi.post("/public/enquiries", asyncJson((req, res) => {
+    if (!limiter.take(`enq:${ipKey(req)}`, 6, 3600_000)) throw new UserError("Too many messages from this connection. Please try again later.", 429, "rate_limited");
+    const r = enquiries.createEnquiry(db, req.body || {}, { source: "website" }); res.status(201); return { ok: true, id: r.id };
+  }));
+  publicApi.post("/chat", asyncJson(async (req) => {
+    const s = getSettings(db);
+    if (!llm || !s.chat_enabled) throw new UserError("The chat assistant is not available right now. Please use the order form or WhatsApp.", 503, "chat_unavailable");
+    if (!limiter.take(`chat:${ipKey(req)}`, cfg.chatRatePer5Min, 300_000)) throw new UserError("You're sending messages very quickly. Please wait a moment.", 429, "rate_limited");
+    if (customerChatsToday(db) >= cfg.customerDailyLimit) throw new UserError("Our chat assistant is very busy today. Please use the order form or WhatsApp and the team will help you.", 503, "chat_busy");
+    const conv = typeof req.body?.conversation_id === "string" ? req.body.conversation_id : undefined;
+    const out = await runTurn({ db, cfg, llm, kind: "customer", conversationId: conv, text: req.body?.message, ctx: { db, dataDir: cfg.dataDir, limiter, ipKey: ipKey(req), orderLimit: cfg.orderLimitPerHour } });
+    if (out.conversation_id) db.prepare("UPDATE chat_conversations SET ip_hash = ? WHERE id = ? AND ip_hash = ''").run(ipKey(req), out.conversation_id);
+    return { conversation_id: out.conversation_id, reply: out.reply };
+  }));
+  app.use("/api", publicApi);
+  app.get("/api/health", (req, res) => res.json({ ok: true, chat: !!llm }));
+
+  /* ------------------------------ admin API ------------------------------ */
+  const adminApi = express.Router();
+  const cookieOpts = (maxAge) => `; Path=/admin; HttpOnly; SameSite=Strict${cfg.secureCookies ? "; Secure" : ""}; Max-Age=${Math.floor(maxAge / 1000)}`;
+  const pwVersion = () => db.prepare("SELECT pw_version FROM admin WHERE id = 1").get().pw_version;
+
+  adminApi.use((req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    // Browsers can't send this custom header cross-site without a CORS preflight, which admin routes never allow.
+    if (!["GET", "HEAD", "OPTIONS"].includes(req.method) && req.get("x-reap-admin") !== "1") return next(new UserError("Missing request header.", 403, "forbidden"));
+    next();
+  });
+  adminApi.post("/login", asyncJson((req, res) => {
+    const key = `login:${ipKey(req)}`;
+    if (limiter.count(key, 900_000) >= 8) throw new UserError("Too many sign-in attempts. Please wait 15 minutes.", 429, "rate_limited");
+    const pw = String(req.body?.password || "");
+    const row = db.prepare("SELECT password_hash, pw_version FROM admin WHERE id = 1").get();
+    if (!pw || !verifyPassword(pw, row.password_hash)) { limiter.record(key); audit(db, "anonymous", "login_failed", "admin", "", ""); throw new UserError("That password isn't right.", 401, "unauthorized"); }
+    limiter.reset(key);
+    res.setHeader("Set-Cookie", `reap_admin=${signSession(secret, { exp: Date.now() + SESSION_MS, v: row.pw_version })}${cookieOpts(SESSION_MS)}`);
+    audit(db, "admin", "login", "admin", "", "");
+    return { ok: true };
+  }));
+  adminApi.post("/logout", (req, res) => { res.setHeader("Set-Cookie", `reap_admin=; Expires=Thu, 01 Jan 1970 00:00:00 GMT${cookieOpts(0)}`); res.json({ ok: true }); });
+
+  adminApi.use((req, res, next) => {
+    const s = readSession(secret, parseCookies(req.headers.cookie).reap_admin);
+    if (!s || s.v !== pwVersion()) return next(new UserError("Please sign in.", 401, "unauthorized"));
+    next();
+  });
+
+  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } });
+  adminApi.get("/me", asyncJson(() => ({ ok: true, chat: !!llm, overview: orders.overview(db) })));
+  adminApi.get("/overview", asyncJson(() => orders.overview(db)));
+
+  // products
+  adminApi.get("/products", asyncJson((req) => ({ products: products.listAdmin(db, { q: String(req.query.q || ""), archived: req.query.archived === "1", availability: String(req.query.availability || "") }), categories: getSettings(db).categories })));
+  adminApi.post("/products", asyncJson((req, res) => { res.status(201); return { product: products.createProduct(db, cfg.dataDir, req.body || {}) }; }));
+  adminApi.get("/products/:id", asyncJson((req) => ({ product: products.getProduct(db, req.params.id) })));
+  adminApi.patch("/products/:id", asyncJson((req) => ({ product: products.updateProduct(db, cfg.dataDir, req.params.id, req.body || {}) })));
+  adminApi.post("/products/:id/archive", asyncJson((req) => ({ product: products.archiveProduct(db, req.params.id) })));
+  adminApi.post("/products/:id/restore", asyncJson((req) => ({ product: products.restoreProduct(db, req.params.id) })));
+  adminApi.post("/products/:id/delete-forever", asyncJson((req) => { if (req.body?.confirm !== true) throw new UserError("Please confirm."); return products.destroyProduct(db, cfg.dataDir, req.params.id); }));
+  adminApi.post("/uploads", upload.single("photo"), asyncJson(async (req, res) => { res.status(201); return { path: await saveImage(cfg.dataDir, req.file?.buffer) }; }));
+
+  // orders
+  adminApi.get("/orders", asyncJson((req) => ({ orders: orders.listOrders(db, { status: String(req.query.status || ""), payment_status: String(req.query.payment_status || ""), q: String(req.query.q || ""), limit: req.query.limit, offset: req.query.offset }) })));
+  adminApi.get("/orders/:ref", asyncJson((req) => ({ order: orders.getOrder(db, req.params.ref) })));
+  adminApi.post("/orders/:ref/status", asyncJson((req) => ({ order: orders.setStatus(db, req.params.ref, String(req.body?.status || ""), { actor: "admin", note: String(req.body?.note || "") }) })));
+  adminApi.post("/orders/:ref/total", asyncJson((req) => ({ order: orders.setAgreedTotal(db, req.params.ref, { [String(req.body?.currency || "USD")]: req.body?.amount }) })));
+  adminApi.post("/orders/:ref/payment/confirm", asyncJson((req) => ({ order: orders.confirmPayment(db, req.params.ref, { amount: req.body?.amount, note: String(req.body?.note || "") }) })));
+  adminApi.post("/orders/:ref/payment/reject", asyncJson((req) => ({ order: orders.rejectPayment(db, req.params.ref, String(req.body?.reason || "")) })));
+  adminApi.post("/orders/:ref/refunded", asyncJson((req) => ({ order: orders.markRefunded(db, req.params.ref) })));
+
+  // messages from customers
+  adminApi.get("/enquiries", asyncJson((req) => ({ enquiries: enquiries.listEnquiries(db, { status: String(req.query.status || "") }) })));
+  adminApi.post("/enquiries/:id/status", asyncJson((req) => enquiries.setEnquiryStatus(db, req.params.id, String(req.body?.status || ""))));
+
+  // settings, password, activity
+  adminApi.get("/settings", asyncJson(() => ({ settings: getSettings(db), chat_available: !!llm, models: { customer: cfg.customerModel, admin: cfg.adminModel } })));
+  adminApi.put("/settings", asyncJson((req) => { const r = saveSettings(db, req.body || {}); audit(db, "admin", "settings", "settings", "", r.changed); return { ...r, settings: getSettings(db) }; }));
+  adminApi.post("/password", asyncJson((req, res) => {
+    const row = db.prepare("SELECT password_hash, pw_version FROM admin WHERE id = 1").get();
+    if (!verifyPassword(String(req.body?.current || ""), row.password_hash)) throw new UserError("Your current password isn't right.", 401, "unauthorized");
+    checkPasswordStrength(req.body?.next);
+    const v = row.pw_version + 1;
+    db.prepare("UPDATE admin SET password_hash = ?, pw_version = ?, updated_at = ? WHERE id = 1").run(hashPassword(req.body.next), v, new Date().toISOString());
+    audit(db, "admin", "password_changed", "admin", "", "");
+    res.setHeader("Set-Cookie", `reap_admin=${signSession(secret, { exp: Date.now() + SESSION_MS, v })}${cookieOpts(SESSION_MS)}`);
+    return { ok: true };
+  }));
+  adminApi.get("/activity", asyncJson((req) => ({ activity: db.prepare("SELECT at, actor, action, entity, entity_id, detail FROM audit_log ORDER BY id DESC LIMIT ?").all(Math.min(Number(req.query.limit) || 30, 100)) })));
+
+  // admin assistant
+  adminApi.post("/chat", asyncJson(async (req) => {
+    if (!llm) throw new UserError("The assistant needs an ANTHROPIC_API_KEY on the server. Everything else in the admin panel works without it.", 503, "chat_unavailable");
+    if (!limiter.take("adminchat", 60, 300_000)) throw new UserError("Slow down a little: too many messages in a short time.", 429, "rate_limited");
+    const imagePaths = (Array.isArray(req.body?.images) ? req.body.images : []).filter((p) => typeof p === "string" && UPLOAD_PATH_RE.test(p) && uploadExists(cfg.dataDir, p)).slice(0, 3);
+    return runTurn({ db, cfg, llm, kind: "admin", conversationId: typeof req.body?.conversation_id === "string" ? req.body.conversation_id : undefined, text: req.body?.message, imagePaths, ctx: { db, dataDir: cfg.dataDir, limiter, ipKey: "admin" } });
+  }));
+  adminApi.get("/chat/history", asyncJson((req) => {
+    const id = String(req.query.conversation_id || "");
+    const ok = db.prepare("SELECT 1 FROM chat_conversations WHERE id = ? AND kind = 'admin'").get(id);
+    if (!ok) return { messages: [], pending: [] };
+    return { messages: loadHistory(db, id), pending: listPending(db, id) };
+  }));
+  adminApi.post("/actions/:id/confirm", asyncJson((req) => resolvePending(db, req.params.id, true)));
+  adminApi.post("/actions/:id/cancel", asyncJson((req) => resolvePending(db, req.params.id, false)));
+  app.use("/admin/api", adminApi);
+
+  /* ------------------------------ admin panel (static) ------------------------------ */
+  app.use("/admin", (req, res, next) => {
+    res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    res.setHeader("X-Frame-Options", "DENY"); res.setHeader("Cache-Control", "no-cache");
+    next();
+  }, express.static(path.join(here, "..", "admin"), { index: "index.html", dotfiles: "deny" }));
+
+  /* ------------------------------ optional: also serve the website (previews) ------------------------------ */
+  if (cfg.serveSiteDir) {
+    const blocked = /^\/(store|docs|\.git|node_modules)(\/|$)/i;
+    app.use((req, res, next) => (blocked.test(req.path) ? res.status(404).end() : next()), express.static(cfg.serveSiteDir, { dotfiles: "deny" }));
+  }
+
+  app.use("/api", (req, res) => res.status(404).json({ error: "Not found", code: "not_found" }));
+
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, req, res, next) => {
+    if (err instanceof UserError) return res.status(err.status).json({ error: err.message, code: err.code });
+    if (err instanceof multer.MulterError) return res.status(400).json({ error: err.code === "LIMIT_FILE_SIZE" ? "That photo is too large. Please use one under 6 MB." : "The photo upload failed.", code: "bad_upload" });
+    if (err?.type === "entity.parse.failed" || err instanceof SyntaxError) return res.status(400).json({ error: "That request could not be read.", code: "bad_json" });
+    if (err?.type === "entity.too.large") return res.status(413).json({ error: "That request is too large.", code: "too_large" });
+    console.error("[store] unexpected error:", err);
+    res.status(500).json({ error: "Something went wrong on our side. Please try again.", code: "server_error" });
+  });
+
+  const purgeTimer = setInterval(() => purgeOldChats(db), 24 * 3600_000); purgeTimer.unref();
+  return { app, db, llm, close() { clearInterval(purgeTimer); try { db.close(); } catch { /* closed */ } } };
+}
+export { normalizePhone };

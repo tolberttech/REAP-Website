@@ -59,6 +59,13 @@ customer ordering is not switched on yet and shows the order list to copy:
 
 The customer's list is kept in their own browser only (not on a server).
 
+## REAP Store (optional backend)
+
+The `store/` folder is a small server that lets you manage the store without touching code: an admin panel to add, edit,
+hide and remove products with photos, order and payment tracking, and two chat assistants (one for you, one for customers
+on the website). The website works on its own without it. To connect it, put the server's address in
+`assets/js/store-config.js`. See [`store/README.md`](store/README.md) for setup, going online and costs.
+
 ## Connecting the forms
 
 The newsletter and contact forms are not connected to anything yet. To make them send email,

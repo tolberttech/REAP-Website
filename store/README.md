@@ -1,0 +1,102 @@
+# REAP Store
+
+The backend for the REAP website: a product and order database, a private **admin panel**, and two **chat assistants** (one for the owner, one for customers). The website keeps working on its own if this server is switched off.
+
+## What you get
+
+| | |
+|---|---|
+| **Admin panel** (`/admin`) | Add, edit, hide, remove and restore products with photos. See orders, confirm payments, read customer messages, change settings. Works on a phone. |
+| **Admin assistant** | A chat inside the admin panel. Say "Add Fresh Pepper, 5 dollars a bag" or attach a photo. Ask "What needs my attention today?" |
+| **Customer assistant** | A chat bubble on every page of the website. Answers questions about the products and REAP, takes orders, tracks orders and guides payment. |
+| **Live products** | The website's Farm & Products page and home page load from the store, so changes appear straight away. |
+| **Orders with references** | Customers get a reference (like `OR-2026-0001`) and can check their order in the chat. |
+
+## How orders and payments work
+
+1. A customer orders on the website or in the chat. The **server sets the prices**; nothing the customer sends can change them.
+2. You see it in **Orders**, check stock and price, and press **Mark confirmed**.
+3. Only now can the customer pay. The chat shares **your payment instructions** (from Settings) for the method they choose: mobile money, bank transfer or cash.
+4. The customer pays *outside* the chat and sends the transaction reference. The order shows **Check payment**.
+5. **You** confirm the money arrived (mobile money, bank statement or cash in hand) and press **Money received**. The chat assistants can never mark an order paid.
+
+> Automatic payment confirmation needs a payment gateway account (a company that moves the money and tells the store). That is a business decision and needs REAP's own account, so it is not included. The code is organised so one can be added later without changing the rest.
+
+## What protects the store
+
+- **Admin sign-in:** password stored as a salted hash, 12-hour sessions, lock-out after repeated wrong tries, strict cookies, and a header check against forged requests. Changing the password signs everyone else out.
+- **Chat can't do harm.** The customer assistant can only look at products, place orders, look up *its own caller's* order (reference **and** phone number), record a payment reference and pass a message to you. It has no admin tools at all.
+- **The admin assistant asks first.** Removing a product, cancelling an order, confirming or rejecting a payment, and changing an order total are only *proposed*: a card appears in the chat and nothing happens until you press **Confirm**. Text from customers (order notes, messages) is treated as data and cannot trigger those actions. Everything the assistant changes is written to the activity log.
+- **Settings that move money** (payment instructions, WhatsApp number, password) can only be changed on the Settings page, never by chat.
+- **Photos** are checked, resized and stripped of location data before they are saved.
+- **Limits:** chat messages, orders and enquiries per visitor, a daily cap on customer chat (protects your Anthropic bill), and customer chats are deleted after 90 days.
+
+## Run it on your computer
+
+Needs Node.js 22.13 or newer.
+
+```bash
+cd store
+npm install
+cp .env.example .env      # then edit .env: set ADMIN_PASSWORD and SESSION_SECRET
+npm start
+```
+
+Open http://localhost:8080/admin and sign in. To preview the whole website with the store connected, add `SERVE_SITE_DIR=..` to `.env`, then open http://localhost:8080 and set `api: "http://localhost:8080"` in `assets/js/store-config.js` (do not commit that change).
+
+Run the automated tests with `npm test`.
+
+## Put it online
+
+The store is one small program with one folder of data. It needs a host that can run **Node.js 22 or Docker** and has a **persistent disk** (the database and photos live in `DATA_DIR`). Good options are a small Render, Railway or Fly.io service with a disk, or a cheap virtual server. Expect roughly US$5 to US$10 a month.
+
+1. Create the service from this repository, with `store` as the folder. A `Dockerfile` is included; the start command is `npm start`.
+2. Attach a persistent disk and set `DATA_DIR` to its path (the Dockerfile uses `/data`).
+3. Set the environment variables from `.env.example`. At minimum: `ADMIN_PASSWORD`, `SESSION_SECRET`, `ALLOWED_ORIGINS` (your website's address, for example `https://www.reapwestafrica.org`) and `TRUST_PROXY=1`.
+4. Give it its own address such as `store.reapwestafrica.org` (HTTPS is required).
+5. Open `https://store.reapwestafrica.org/admin` and sign in.
+
+**Back up** the `DATA_DIR` folder regularly (copy it somewhere safe). It holds everything: products, orders, photos.
+
+## Connect the website
+
+Edit `assets/js/store-config.js` in the website:
+
+```js
+window.REAP_STORE = { api: "https://store.reapwestafrica.org" };
+```
+
+Publish the website. From then on products come from the store, orders are saved there, the contact form lands in **Messages**, and the chat bubble appears (once the assistants are on). Leave `api` empty to go back to the standalone website; nothing else needs to change. If the store is ever unreachable, visitors still see the built-in products and can send orders by WhatsApp.
+
+## Turn on the chat assistants
+
+1. Create an account at https://console.anthropic.com and an API key.
+2. Set `ANTHROPIC_API_KEY` on the server and restart. Without it, the chat is simply off and everything else works.
+3. In **Settings**, fill in your payment instructions, delivery information, hours and the "About REAP" text. The customer assistant only knows what is written there and in your products.
+
+**Cost.** You pay Anthropic per message, based on use. Both assistants default to Claude Opus 5.5. A customer message costs roughly 1 to 4 US cents, so a few hundred messages a month is a few dollars to tens of dollars; watch the Usage page in the console for real figures. To cut chat costs roughly 40 times, set `CUSTOMER_BOT_MODEL=claude-haiku-5-5` (a smaller, cheaper model that handles simple customer questions well). `CUSTOMER_CHAT_DAILY_LIMIT` caps how many customer messages are answered each day.
+
+## Using the admin assistant
+
+Examples: "Add cassava, 3 dollars a bag, crops" · "Set the price of Cabbage to 1.50 USD" · "Mark Fish as coming soon" · "Which orders are waiting for payment?" · "Show new orders" · "How were sales this month?" · "Remove the pigs" (then press Confirm) · attach a photo and say "Add this as a new product".
+
+## If something goes wrong
+
+| Problem | Fix |
+|---|---|
+| Can't sign in | The first password comes from `ADMIN_PASSWORD` on the **first** start; afterwards it lives in the database and is changed on the Settings page. To reset a forgotten password, run `NEW_ADMIN_PASSWORD='a long new password' npm run reset-password` on the server. |
+| Website shows old products | `api` in `store-config.js` is empty or wrong, or `ALLOWED_ORIGINS` doesn't match the website's exact address. |
+| Chat bubble missing | The store has no `ANTHROPIC_API_KEY`, or "Show the chat assistant" is off in Settings. |
+| "Too many requests" for everyone | Set `TRUST_PROXY=1` when the host puts a proxy in front of the server. |
+| Photos disappeared after a restart | `DATA_DIR` is not on a persistent disk. |
+
+## Folder guide
+
+```
+store/
+  src/            the server (app.js routes, products.js, orders.js, chat/ for the assistants)
+  admin/          the admin panel (plain HTML, CSS and JavaScript)
+  seed/products/  the five starter product photos
+  test/           automated tests (npm test)
+  data/           created on first run: store.db and uploads/  (never commit this)
+```

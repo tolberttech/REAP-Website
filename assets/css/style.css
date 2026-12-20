@@ -787,3 +787,43 @@ p:last-child { margin-bottom: 0; }
 /* radio options inside the order form */
 .of-field .of-radio { display: flex; align-items: center; gap: 10px; font-size: 15px; color: var(--ink); margin: 0; padding: 12px 14px; }
 .of-field .of-radio input { width: 18px; height: 18px; flex: none; margin: 0; }
+
+
+/* ---------- Store connection: dynamic product bits and the chat widget ---------- */
+.farm-tag { align-self: flex-start; font-size: 11px; font-weight: 600; letter-spacing: .03em; padding: 4px 8px; border-radius: 3px; background: #fff3dc; color: #8a5a00; }
+.farm-card__desc { margin: 2px 0 0; font-size: 14px; color: #555; line-height: 1.45; }
+.btn-sm:disabled { opacity: .6; cursor: not-allowed; }
+.order-done { background: #e8f8ec; border: 1px solid #b9e8c6; padding: 22px 26px; margin-bottom: 22px; }
+.order-done h2 { font-size: 22px; margin: 0 0 8px; }
+.order-done__ref { font-size: 28px; font-weight: 700; color: var(--green-dark); letter-spacing: .02em; margin: 4px 0 10px; }
+.order-done .btn { margin: 10px 10px 0 0; }
+
+.chat-launcher { position: fixed; right: 18px; bottom: 18px; z-index: 90; display: flex; align-items: center; gap: 8px; background: var(--green-dark); color: #fff; border: 0; border-radius: 40px; padding: 12px 20px; font-family: var(--font); font-weight: 600; font-size: 15px; cursor: pointer; box-shadow: 0 6px 22px rgba(0,0,0,.28); }
+.chat-launcher:hover { background: #0b6623; }
+.chat-launcher__icon { font-size: 20px; line-height: 1; }
+.chat-panel { position: fixed; right: 18px; bottom: 18px; z-index: 100; width: min(380px, calc(100vw - 24px)); height: min(600px, calc(100vh - 36px)); background: #fff; border-radius: 16px; box-shadow: 0 18px 60px rgba(0,0,0,.32); display: flex; flex-direction: column; overflow: hidden; font-family: var(--font); }
+.chat-panel[hidden] { display: none; }
+.chat-head { background: var(--green-dark); color: #fff; padding: 14px 16px; display: flex; align-items: flex-start; gap: 10px; }
+.chat-head__t { flex: 1; display: flex; flex-direction: column; line-height: 1.3; }
+.chat-head__t strong { font-size: 16px; } .chat-head__t span { font-size: 12px; opacity: .85; margin-top: 2px; }
+.chat-x { background: none; border: 0; color: #fff; font-size: 28px; line-height: 1; cursor: pointer; padding: 0 4px; }
+.chat-msgs { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 9px; background: #f5f7f5; }
+.chat-b { max-width: 88%; padding: 10px 13px; border-radius: 14px; font-size: 14.5px; line-height: 1.45; font-weight: 400; white-space: pre-wrap; word-wrap: break-word; }
+.chat-b--bot { align-self: flex-start; background: #fff; color: var(--ink); border-bottom-left-radius: 4px; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.chat-b--user { align-self: flex-end; background: var(--green-dark); color: #fff; border-bottom-right-radius: 4px; }
+.chat-b--typing { color: var(--muted); font-style: italic; }
+.chat-chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 14px 12px; background: #f5f7f5; }
+.chat-chips[hidden] { display: none; }
+.chat-chip { border: 1.5px solid #cfd8d2; background: #fff; border-radius: 20px; padding: 7px 13px; font-family: var(--font); font-size: 13.5px; cursor: pointer; }
+.chat-chip:hover { border-color: var(--green-dark); background: #e8f8ec; }
+.chat-form { display: flex; gap: 8px; padding: 10px; border-top: 1px solid #e3e8e5; background: #fff; align-items: flex-end; }
+.chat-form textarea { flex: 1; border: 1.5px solid #cdd5d0; border-radius: 10px; padding: 9px 11px; font-family: var(--font); font-size: 15px; resize: none; max-height: 110px; min-height: 42px; }
+.chat-form textarea:focus { outline: 2px solid var(--green); border-color: var(--green-dark); }
+.chat-send { background: var(--green); color: var(--ink); border: 0; border-radius: 10px; padding: 0 16px; min-height: 42px; font-family: var(--font); font-weight: 600; cursor: pointer; }
+.chat-send:disabled { opacity: .55; cursor: not-allowed; }
+.chat-foot { padding: 8px 12px 10px; text-align: center; font-size: 12.5px; background: #fff; }
+.chat-foot a { color: var(--green-dark); }
+@media (max-width: 640px) {
+  .chat-panel { right: 0; bottom: 0; width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; }
+  .chat-launcher__text { display: none; } .chat-launcher { padding: 14px 16px; }
+}

@@ -128,6 +128,20 @@ document.documentElement.classList.add("js");
       e.preventDefault();
       if (!form.reportValidity()) return;
       const okMsg = form.getAttribute("data-success") || "Thanks!";
+      // Contact form: when the REAP Store server is connected, the message goes to its Messages inbox.
+      const storeApi = (window.REAP_STORE && window.REAP_STORE.api) || "";
+      if (storeApi && form.getAttribute("data-form") === "contact") {
+        const v = (n) => (form.elements[n] ? form.elements[n].value.trim() : "");
+        status.textContent = "Sending…";
+        try {
+          const res = await fetch(storeApi + "/api/public/enquiries", { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: (v("first_name") + " " + v("last_name")).trim(), email: v("email"), topic: v("subject"), message: v("message") }) });
+          const d = await res.json().catch(() => ({}));
+          if (!res.ok) { status.textContent = d.error || "Sorry, something went wrong. Please try again."; return; }
+          form.reset(); status.textContent = okMsg;
+        } catch (err) { status.textContent = "Sorry, we couldn't send that just now. Please try again or message us on WhatsApp."; }
+        return;
+      }
       if (!FORM_ENDPOINT) {
         status.textContent = "This form isn't connected yet, so your details were not sent.";
         return;
