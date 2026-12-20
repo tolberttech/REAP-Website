@@ -80,6 +80,8 @@ Publish the website. From then on products come from the store, orders are saved
 
 **Cost and limits.** Grandpa AI is paid by prepaid credit (see your key page at libgrandpaai.com); the Settings page shows the remaining credit and requests left today. A key allows 20 requests a minute (`GRANDPA_REQUESTS_PER_MINUTE` keeps the store under it). `CUSTOMER_CHAT_DAILY_LIMIT` caps how many customer messages are answered each day. If credit runs out, the chat shows a friendly "unavailable" message and the rest of the store keeps working.
 
+**Voice replies (optional).** In **Settings > Chat assistants**, tick "Let customers listen to answers" and pick a voice and accent. Answers then get a **Listen** button (the admin assistant has one too). It uses Grandpa AI's read-aloud service, which costs about US$0.03 per 1,000 characters (a typical answer is 1 to 3 US cents), only when someone presses the button, and repeats are cached for free. It is off by default. Visitors can only have text read that the assistant actually said in their own chat, so nobody can use your credit as a free text-to-speech service. `VOICE_DAILY_LIMIT` (default 150) caps new readings per day. Grandpa AI processes the audio through OpenAI.
+
 **Privacy.** Chat messages are sent to Grandpa AI (Tolbert Innovation Hub). Tell staff not to type passwords or card numbers.
 
 ## Using the admin assistant

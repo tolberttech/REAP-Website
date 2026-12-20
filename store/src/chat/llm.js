@@ -55,6 +55,24 @@ export function createLlm(cfg) {
       const choice = data?.choices?.[0];
       return { text: String(choice?.message?.content ?? "").trim(), finish: choice?.finish_reason || "" };
     },
+    /** Text to speech (POST /v1/audio/speech). Returns { audio: Buffer, type }. Costs about US$0.03 per 1,000 characters. */
+    async speak({ text, voice = "onyx", accent = "light" }) {
+      gate();
+      let res;
+      try {
+        res = await fetch(`${cfg.grandpaBaseUrl}/audio/speech`, { method: "POST", headers: { ...headers(), "Content-Type": "application/json", Accept: "audio/mpeg" },
+          body: JSON.stringify({ model: "grandpa-voice", input: text, voice, response_format: "mp3", grandpa: { accent } }), signal: AbortSignal.timeout(60_000) });
+      } catch { state.last_error = "network"; throw new LlmError("network", { code: "network" }); }
+      noteHeaders(res.headers);
+      if (!res.ok) {
+        let data = {}; try { data = await res.json(); } catch { /* not JSON */ }
+        const err = data?.error || {}; state.last_error = err.code || String(res.status);
+        throw new LlmError(err.message || `HTTP ${res.status}`, { status: res.status, code: err.code || "", type: err.type || "" });
+      }
+      const audio = Buffer.from(await res.arrayBuffer());
+      if (!audio.length || audio.length > 5_000_000) throw new LlmError("bad audio", { status: 502, code: "bad_audio" });
+      return { audio, type: "audio/mpeg" };
+    },
     /** GET /v1/key is free and shows this key's credit or daily limits. Returned as the API sends it. */
     async keyInfo() {
       let res; try { res = await fetch(`${cfg.grandpaBaseUrl}/key`, { headers: headers(), signal: AbortSignal.timeout(20_000) }); } catch { throw new LlmError("network", { code: "network" }); }
@@ -74,6 +92,7 @@ export function describeLlmError(e, audience = "customer") {
   if (["daily_limit_reached", "key_spend_limit", "insufficient_quota"].includes(code)) return audience === "admin" ? "The Grandpa AI daily limit was reached. It resets at midnight UTC." : "The chat assistant has reached its limit for today. Please use the order form or message us on WhatsApp.";
   if (status === 401 || ["missing_api_key", "invalid_api_key"].includes(code)) return audience === "admin" ? "The Grandpa AI key was not accepted. Check GRANDPA_API_KEY on the server." : "The chat assistant is not available right now. Please use WhatsApp.";
   if (status === 403 || code === "key_paused") return audience === "admin" ? "Grandpa AI has paused this key." : "The chat assistant is not available right now. Please use WhatsApp.";
+  if (code === "unavailable" || status === 503) return "Voice is not available right now. You can still read the answer.";
   if (code === "message_too_long" || status === 400) return "That was too long or couldn't be processed. Please shorten it and try again.";
   if (code === "network" || status >= 500) return "I couldn't reach the assistant service. Please try again shortly.";
   return "Something went wrong with the assistant. Please try again.";
@@ -104,6 +123,8 @@ export function createMockLlm() {
       if (m && hasTools) { let input = {}; try { input = m[2] ? JSON.parse(m[2]) : {}; } catch { /* empty */ } return { text: JSON.stringify({ tool: m[1], input }), finish: "stop" }; }
       return { text: `Mock reply: ${text.slice(0, 200)}`, finish: "stop" };
     },
+    speakCalls: [],
+    async speak({ text, voice, accent }) { this.speakCalls.push({ text, voice, accent }); return { audio: Buffer.from("ID3-mock-audio-" + text.length), type: "audio/mpeg" }; },
     async keyInfo() { return { mock: true }; },
   };
 }

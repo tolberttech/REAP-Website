@@ -21,6 +21,22 @@ function h(tag, props, ...kids) {
   return el;
 }
 /** Text with order references (OR-2026-0001) turned into buttons that open the order. */
+let adminAudio = null, adminAudioBtn = null;
+function stopAdminVoice() { if (adminAudio) { adminAudio.pause(); adminAudio = null; } if (adminAudioBtn) { adminAudioBtn.textContent = "🔊 Listen"; adminAudioBtn = null; } }
+function listenBtn(text) {
+  const btn = h("button", { class: "btn ghost small listen", type: "button", text: "🔊 Listen" }); let url = null;
+  const play = () => { stopAdminVoice(); adminAudioBtn = btn; btn.textContent = "⏹ Stop"; adminAudio = new Audio(url); adminAudio.addEventListener("ended", stopAdminVoice); adminAudio.play().catch(stopAdminVoice); };
+  btn.addEventListener("click", async () => {
+    if (adminAudioBtn === btn) { stopAdminVoice(); return; } if (url) { play(); return; }
+    btn.disabled = true; btn.textContent = "Loading…";
+    try {
+      const res = await fetch("/admin/api/speak", { method: "POST", headers: { "X-Reap-Admin": "1", "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ text }) });
+      if (!res.ok) { let d = {}; try { d = await res.json(); } catch { /* ignore */ } throw new Error(d.error || "Voice is not available."); }
+      url = URL.createObjectURL(await res.blob()); btn.disabled = false; play();
+    } catch (e) { btn.disabled = false; btn.textContent = "🔊 Listen"; toast(e.message, true); }
+  });
+  return btn;
+}
 function withOrderLinks(text) {
   return String(text).split(/(OR-\d{4}-\d{4})/g).map((part) => (/^OR-\d{4}-\d{4}$/.test(part)
     ? h("button", { class: "reflink", type: "button", onclick: () => orderDialog(part), text: part }) : part));
@@ -328,7 +344,7 @@ async function assistant(v) {
     clear(msgs);
     if (!chat.msgs.length) msgs.append(h("div", { class: "bubble bot", text: "Hi! I can add and edit products, check orders and payments, and report on sales. Attach a photo of a product and I'll help write the listing. Whenever I change something, I prepare it first and you press Confirm, so nothing happens by mistake. (Powered by Grandpa AI.)" }));
     chat.msgs.forEach((m) => { const imgs = [...String(m.content).matchAll(/\[Attached photo: (\/uploads\/[a-f0-9]{32}\.jpg)\]/g)].map((x) => x[1]); const text = String(m.content).replace(/\[Attached photo: [^\]]+\]\n?/g, "").trim();
-      msgs.append(h("div", { class: "bubble " + (m.role === "user" ? "user" : m.role === "sys" ? "sys" : "bot") }, imgs.map((src) => h("img", { src, alt: "Attached photo" })), m.role === "user" ? text : withOrderLinks(text))); });
+      msgs.append(h("div", { class: "bubble " + (m.role === "user" ? "user" : m.role === "sys" ? "sys" : "bot") }, imgs.map((src) => h("img", { src, alt: "Attached photo" })), m.role === "user" ? text : withOrderLinks(text), m.role === "assistant" || m.role === "bot" ? (state.me.chat ? listenBtn(text) : null) : null)); });
     chat.pending.forEach((p) => msgs.append(h("div", { class: "action-card" }, h("div", { class: "t", text: "Press Confirm to apply this change" }), h("div", { text: p.summary }),
       h("div", { class: "row", style: "margin-top:10px" }, h("button", { class: "btn small", type: "button", onclick: () => resolve(p, true), text: "Confirm" }), h("button", { class: "btn ghost small", type: "button", onclick: () => resolve(p, false), text: "Cancel" })))));
     if (chat.busy) msgs.append(h("div", { class: "bubble bot muted", text: "Thinking…" }));
@@ -376,6 +392,9 @@ async function settings(v) {
   const chatOn = h("input", { type: "checkbox", checked: s.chat_enabled }); const [grL, grE] = text("bot_greeting", "Chat greeting", "", false, 300);
   const persona = h("select", {}, ["business", "farming", "general", "culture", "homework"].map((x) => h("option", { value: x, selected: s.grandpa_persona === x, text: x })));
   const language = h("select", {}, [["english", "English"], ["liberian-english", "Liberian English"], ["kpelle", "Kpelle"], ["vai", "Vai"], ["bassa", "Bassa"]].map(([x, l]) => h("option", { value: x, selected: s.grandpa_language === x, text: l })));
+  const voiceOn = h("input", { type: "checkbox", checked: s.voice_enabled });
+  const voiceName = h("select", {}, [["onyx", "Onyx (man)"], ["cedar", "Cedar (man)"], ["ash", "Ash (man)"], ["ballad", "Ballad (man)"], ["verse", "Verse (man)"], ["marin", "Marin (woman)"], ["coral", "Coral (woman)"], ["sage", "Sage (woman)"], ["shimmer", "Shimmer (woman)"]].map(([x, l]) => h("option", { value: x, selected: s.voice_name === x, text: l })));
+  const voiceAccent = h("select", {}, [["light", "Light Liberian accent"], ["full", "Strong Liberian accent"], ["off", "No accent"]].map(([x, l]) => h("option", { value: x, selected: s.voice_accent === x, text: l })));
   const ai = r.ai || {}; const aiResult = h("div", { class: "small muted grow", role: "status" });
   const aiBox = r.chat_available
     ? h("div", { class: "notice" }, "Grandpa AI is connected.", ai.credit_remaining_usd !== null && ai.credit_remaining_usd !== undefined ? ` Credit left: US$${Number(ai.credit_remaining_usd).toFixed(2)}.` : "", ai.requests_left_today !== null && ai.requests_left_today !== undefined ? ` Requests left today: ${ai.requests_left_today}.` : "", ai.last_error ? ` Last problem: ${ai.last_error}.` : "")
@@ -401,7 +420,7 @@ async function settings(v) {
     err.classList.add("hidden"); save.disabled = true;
     try {
       await api("PUT", "/settings", { business_name: nameE.value, about: aboutE.value, whatsapp_number: waE.value, contact_email: emE.value, hours: hrE.value, delivery_info: dvE.value,
-        categories: catE.value.split(",").map((x) => x.trim()).filter(Boolean), chat_enabled: chatOn.checked, bot_greeting: grE.value, grandpa_persona: persona.value, grandpa_language: language.value, payment_methods: methods });
+        categories: catE.value.split(",").map((x) => x.trim()).filter(Boolean), chat_enabled: chatOn.checked, bot_greeting: grE.value, grandpa_persona: persona.value, grandpa_language: language.value, voice_enabled: voiceOn.checked, voice_name: voiceName.value, voice_accent: voiceAccent.value, payment_methods: methods });
       toast("Settings saved.");
     } catch (x) { err.textContent = x.message; err.classList.remove("hidden"); window.scrollTo({ top: 0, behavior: "smooth" }); }
     save.disabled = false;
@@ -414,6 +433,9 @@ async function settings(v) {
       h("label", { class: "check" }, chatOn, "Show the chat assistant on the website"), grL,
       h("div", { class: "grid2" }, h("label", { class: "field" }, "Customer assistant style", persona, h("span", { class: "hint", text: "Business suits a store. Farming is good for crop and animal questions." })),
         h("label", { class: "field" }, "Customer assistant language", language, h("span", { class: "hint", text: "English, Liberian English, Kpelle, Vai or Bassa." }))),
+      h("label", { class: "check" }, voiceOn, "Let customers listen to answers (adds a Listen button)"),
+      h("p", { class: "muted small", text: "Reading aloud costs about US$0.03 per 1,000 characters (roughly 1 to 3 US cents an answer) and uses your Grandpa AI credit, only when someone presses Listen. Repeats are free." }),
+      h("div", { class: "grid2" }, h("label", { class: "field" }, "Voice", voiceName), h("label", { class: "field" }, "Accent", voiceAccent)),
       h("div", { class: "row" }, h("button", { class: "btn light small", type: "button", onclick: testAi, text: "Test the connection" }), aiResult)),
     h("div", { class: "card" }, h("h2", { text: "Change password" }), h("div", { class: "grid3" }, h("label", { class: "field", }, "Current password", cur), h("label", { class: "field" }, "New password (10+ characters)", nw), h("label", { class: "field" }, "Repeat new password", nw2)),
       h("button", { class: "btn light", type: "button", text: "Change password", onclick: async () => { if (nw.value !== nw2.value) return toast("The new passwords don't match.", true); try { await api("POST", "/password", { current: cur.value, next: nw.value }); cur.value = nw.value = nw2.value = ""; toast("Password changed."); } catch (x) { fail(x); } } })));

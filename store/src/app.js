@@ -13,6 +13,7 @@ import * as enquiries from "./enquiries.js";
 import { saveImage, MAX_UPLOAD_BYTES, UPLOAD_PATH_RE, uploadExists } from "./images.js";
 import { seedProducts } from "./seed.js";
 import { createLlm, describeLlmError } from "./chat/llm.js";
+import { readAloud, purgeVoiceCache } from "./chat/voice.js";
 import { runTurn, customerChatsToday, purgeOldChats, loadHistory } from "./chat/engine.js";
 import { listPending, resolvePending } from "./chat/admin-tools.js";
 import { parseToolCall } from "./chat/engine.js";
@@ -39,7 +40,7 @@ export async function createApp(cfg) {
     db.prepare("INSERT INTO admin (id, password_hash, pw_version, updated_at) VALUES (1, ?, 1, ?)").run(hashPassword(pw), new Date().toISOString());
   }
   await seedProducts(db, cfg.dataDir);
-  purgeOldChats(db);
+  purgeOldChats(db); purgeVoiceCache(cfg.dataDir);
 
   const app = express();
   app.disable("x-powered-by");
@@ -114,6 +115,20 @@ export async function createApp(cfg) {
     if (out.conversation_id) db.prepare("UPDATE chat_conversations SET ip_hash = ? WHERE id = ? AND ip_hash = ''").run(ipKey(req), out.conversation_id);
     return { conversation_id: out.conversation_id, reply: out.reply };
   }));
+  // Read an answer aloud. Only text the assistant actually said in this conversation (or the greeting) is read,
+  // so nobody can use the store's credit as a free text-to-speech service.
+  publicApi.post("/public/speak", async (req, res, next) => {
+    try {
+      const s = getSettings(db);
+      if (!llm || !s.chat_enabled || !s.voice_enabled) throw new UserError("Voice is not available right now.", 503, "voice_unavailable");
+      if (!limiter.take(`speak:${ipKey(req)}`, 20, 600_000)) throw new UserError("Please wait a little before listening to more answers.", 429, "rate_limited");
+      const text = typeof req.body?.text === "string" ? req.body.text : "", conv = typeof req.body?.conversation_id === "string" ? req.body.conversation_id : "";
+      const known = text === s.bot_greeting || (conv && db.prepare("SELECT 1 FROM chat_messages m JOIN chat_conversations c ON c.id = m.conversation_id WHERE m.conversation_id = ? AND c.kind = 'customer' AND m.role = 'assistant' AND m.content = ? LIMIT 1").get(conv, text));
+      if (!text || !known) throw new UserError("I can only read out answers from this chat.", 400, "bad_request");
+      const out = await readAloud({ llm, cfg, text, voice: s.voice_name, accent: s.voice_accent });
+      res.set({ "Content-Type": out.type, "Cache-Control": "private, max-age=3600", "Content-Length": out.audio.length }).end(out.audio);
+    } catch (e) { next(e); }
+  });
   app.use("/api", publicApi);
   app.get("/api/health", (req, res) => res.json({ ok: true, chat: !!llm }));
 
@@ -205,6 +220,15 @@ export async function createApp(cfg) {
   adminApi.post("/actions/:id/confirm", asyncJson((req) => resolvePending(db, cfg.dataDir, req.params.id, true)));
   adminApi.post("/actions/:id/cancel", asyncJson((req) => resolvePending(db, cfg.dataDir, req.params.id, false)));
   // Checks the Grandpa AI key and whether it answers in the JSON form the admin assistant needs.
+  adminApi.post("/speak", async (req, res, next) => {
+    try {
+      if (!llm) throw new UserError("Voice needs a GRANDPA_API_KEY on the server.", 503, "chat_unavailable");
+      if (!limiter.take("adminspeak", 40, 600_000)) throw new UserError("Slow down a little before listening to more.", 429, "rate_limited");
+      const s = getSettings(db);
+      const out = await readAloud({ llm, cfg, text: typeof req.body?.text === "string" ? req.body.text : "", voice: s.voice_name, accent: s.voice_accent, countDaily: false });
+      res.set({ "Content-Type": out.type, "Content-Length": out.audio.length, "Cache-Control": "private, no-store" }).end(out.audio);
+    } catch (e) { next(e); }
+  });
   adminApi.post("/chat/test", asyncJson(async () => {
     if (!llm) throw new UserError("No GRANDPA_API_KEY is set on the server.", 503, "chat_unavailable");
     if (!limiter.take("aitest", 6, 300_000)) throw new UserError("Please wait a moment before testing again.", 429, "rate_limited");
@@ -244,7 +268,7 @@ export async function createApp(cfg) {
     res.status(500).json({ error: "Something went wrong on our side. Please try again.", code: "server_error" });
   });
 
-  const purgeTimer = setInterval(() => purgeOldChats(db), 24 * 3600_000); purgeTimer.unref();
+  const purgeTimer = setInterval(() => { purgeOldChats(db); purgeVoiceCache(cfg.dataDir); }, 24 * 3600_000); purgeTimer.unref();
   return { app, db, llm, close() { clearInterval(purgeTimer); try { db.close(); } catch { /* closed */ } } };
 }
 export { normalizePhone };

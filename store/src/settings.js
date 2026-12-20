@@ -21,10 +21,15 @@ export const DEFAULT_SETTINGS = {
   chat_enabled: true,
   grandpa_persona: "business",
   grandpa_language: "english",
+  voice_enabled: false,
+  voice_name: "onyx",
+  voice_accent: "light",
   bot_greeting: "Hi! I'm REAP's AI assistant. I can help with our farm products, orders and questions about REAP. How can I help?",
 };
 
 export const PERSONAS = ["general", "homework", "business", "farming", "culture"];
+export const VOICES = ["onyx", "cedar", "ash", "ballad", "verse", "marin", "coral", "sage", "shimmer"];
+export const ACCENTS = ["off", "light", "full"];
 export const LANGUAGES = ["english", "liberian-english", "kpelle", "vai", "bassa"];
 const LIMITS = { business_name: 120, about: 4000, whatsapp_number: 20, contact_email: 120, hours: 300, delivery_info: 600, bot_greeting: 300 };
 
@@ -47,7 +52,11 @@ export function validateSettings(patch) {
       if (!PERSONAS.includes(v)) throw new UserError(`Persona must be one of: ${PERSONAS.join(", ")}.`); clean[k] = v;
     } else if (k === "grandpa_language") {
       if (!LANGUAGES.includes(v)) throw new UserError(`Language must be one of: ${LANGUAGES.join(", ")}.`); clean[k] = v;
-    } else if (k === "chat_enabled") {
+    } else if (k === "voice_name") {
+      if (!VOICES.includes(v)) throw new UserError(`Voice must be one of: ${VOICES.join(", ")}.`); clean[k] = v;
+    } else if (k === "voice_accent") {
+      if (!ACCENTS.includes(v)) throw new UserError(`Accent must be one of: ${ACCENTS.join(", ")}.`); clean[k] = v;
+    } else if (k === "chat_enabled" || k === "voice_enabled") {
       clean[k] = !!v;
     } else if (k === "categories") {
       if (!Array.isArray(v) || v.length < 1 || v.length > 20) throw new UserError("Categories must be a list of 1 to 20 names.");
@@ -86,6 +95,7 @@ export function publicSettings(s, chatAvailable) {
   return {
     business_name: s.business_name, whatsapp_number: s.whatsapp_number, hours: s.hours, delivery_info: s.delivery_info,
     categories: s.categories, chat_enabled: !!(s.chat_enabled && chatAvailable), bot_greeting: s.bot_greeting,
+    voice_enabled: !!(s.voice_enabled && s.chat_enabled && chatAvailable),
     payment_methods: s.payment_methods.filter((m) => m.enabled).map((m) => ({ id: m.id, label: m.label })),
   };
 }

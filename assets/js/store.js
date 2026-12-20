@@ -16,6 +16,13 @@
     return fetch(API + path, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { if (!r.ok) { var e = new Error(d.error || "Request failed"); e.status = r.status; throw e; } return d; }); });
   }
+  function postAudio(path, body) {
+    return fetch(API + path, { method: "POST", headers: { "Content-Type": "application/json", Accept: "audio/mpeg" }, body: JSON.stringify(body) })
+      .then(function (r) {
+        if (!r.ok) return r.json().catch(function () { return {}; }).then(function (d) { throw new Error(d.error || "Voice is not available right now."); });
+        return r.blob();
+      });
+  }
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
   var cap = function (s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; };
 
@@ -100,13 +107,37 @@
 
     var typing = null;
     function scroll() { msgs.scrollTop = msgs.scrollHeight; }
-    function bubble(role, text) { var b = el("div", "chat-b " + (role === "user" ? "chat-b--user" : "chat-b--bot")); formatInto(b, text); msgs.appendChild(b); scroll(); return b; }
+    var voiceOn = !!conf.voice_enabled, player = null, playingBtn = null;
+    function stopVoice() { if (player) { player.pause(); player = null; } if (playingBtn) { playingBtn.textContent = "\uD83D\uDD0A Listen"; playingBtn.classList.remove("is-on"); playingBtn = null; } }
+    function listenButton(text) {
+      var btn = el("button", "chat-listen", "\uD83D\uDD0A Listen"); btn.type = "button"; btn.setAttribute("aria-label", "Listen to this answer");
+      var url = null;
+      function play() {
+        stopVoice(); playingBtn = btn; btn.classList.add("is-on"); btn.textContent = "\u23F9 Stop";
+        player = new Audio(url); player.addEventListener("ended", stopVoice); player.addEventListener("error", stopVoice);
+        player.play().catch(stopVoice);
+      }
+      btn.addEventListener("click", function () {
+        if (playingBtn === btn) { stopVoice(); return; }
+        if (url) { play(); return; }
+        stopVoice(); btn.disabled = true; btn.textContent = "Loading\u2026";
+        postAudio("/api/public/speak", { text: text, conversation_id: chat.id || undefined })
+          .then(function (blob) { url = URL.createObjectURL(blob); btn.disabled = false; play(); })
+          .catch(function (e) { btn.disabled = false; btn.textContent = "\uD83D\uDD0A Listen"; btn.title = e.message; bubble("assistant", e.message || "Voice is not available right now."); });
+      });
+      return btn;
+    }
+    function bubble(role, text, speak) {
+      var b = el("div", "chat-b " + (role === "user" ? "chat-b--user" : "chat-b--bot")); formatInto(b, text);
+      if (speak && voiceOn && role !== "user") b.appendChild(listenButton(text));
+      msgs.appendChild(b); scroll(); return b;
+    }
     function showTyping(on) { if (on && !typing) { typing = el("div", "chat-b chat-b--bot chat-b--typing", "Typing…"); msgs.appendChild(typing); scroll(); } else if (!on && typing) { typing.remove(); typing = null; } }
     function hideChips() { chips.hidden = true; }
 
     function renderAll() {
-      msgs.textContent = ""; bubble("assistant", conf.bot_greeting || "Hi! How can I help?");
-      chat.msgs.forEach(function (m) { bubble(m.role, m.content); });
+      stopVoice(); msgs.textContent = ""; bubble("assistant", conf.bot_greeting || "Hi! How can I help?", !!conf.bot_greeting);
+      chat.msgs.forEach(function (m) { bubble(m.role, m.content, m.role === "assistant" && !m.err); });
       chips.hidden = chat.msgs.length > 0;
     }
 
@@ -189,9 +220,9 @@
     function ask(text) {
       text = String(text || "").trim(); if (!text || chat.busy) return;
       hideChips(); chat.msgs.push({ role: "user", content: text }); bubble("user", text); chat.busy = true; send.disabled = true; input.value = ""; showTyping(true); persist();
-      postJson("/api/chat", { message: text, conversation_id: chat.id || undefined }).then(function (r) { chat.id = r.conversation_id || chat.id; chat.msgs.push({ role: "assistant", content: r.reply }); return r.reply; })
-        .catch(function (e) { var m = e.status ? e.message : "I couldn't reach the assistant. Please try again, or message us on WhatsApp."; chat.msgs.push({ role: "assistant", content: m }); return m; })
-        .then(function (reply) { chat.busy = false; send.disabled = false; showTyping(false); bubble("assistant", reply); persist(); input.focus(); });
+      postJson("/api/chat", { message: text, conversation_id: chat.id || undefined }).then(function (r) { chat.id = r.conversation_id || chat.id; chat.msgs.push({ role: "assistant", content: r.reply }); return { text: r.reply, ok: true }; })
+        .catch(function (e) { var m = e.status ? e.message : "I couldn't reach the assistant. Please try again, or message us on WhatsApp."; chat.msgs.push({ role: "assistant", content: m, err: true }); return { text: m, ok: false }; })
+        .then(function (reply) { chat.busy = false; send.disabled = false; showTyping(false); bubble("assistant", reply.text, reply.ok); persist(); input.focus(); });
     }
     form.addEventListener("submit", function (e) { e.preventDefault(); ask(input.value); });
     input.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(input.value); } });

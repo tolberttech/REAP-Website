@@ -840,3 +840,8 @@ p:last-child { margin-bottom: 0; }
 .chat-methods { display: flex; flex-wrap: wrap; gap: 8px; }
 .chat-chip--action { border-color: var(--green-dark); color: var(--green-dark); font-weight: 600; }
 a.chat-chip { text-decoration: none; color: inherit; display: inline-block; }
+
+/* Read-aloud button under chat answers */
+.chat-listen { display: inline-flex; align-items: center; gap: 4px; margin: 8px 0 0; padding: 4px 10px; border: 1px solid var(--green-dark, #0E7C2B); border-radius: 999px; background: #fff; color: var(--green-dark, #0E7C2B); font: 600 .78rem/1.2 inherit; font-family: inherit; cursor: pointer; }
+.chat-listen:hover, .chat-listen.is-on { background: var(--green-dark, #0E7C2B); color: #fff; }
+.chat-listen:disabled { opacity: .6; cursor: progress; }

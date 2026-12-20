@@ -408,3 +408,33 @@ test("parseToolCall tolerates fences and prose, and ignores plain answers", () =
   const f = fit(["s".repeat(20000)], [], [{ role: "user", content: "x".repeat(20000) }]); assert.ok(f.every((m) => m.content.length <= 7800));
   const many = Array.from({ length: 60 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: "hi" })); const g = fit(["sys"], many, [{ role: "user", content: "now" }]); assert.ok(g.length <= 38); assert.equal(g[1].role, "user");
 });
+
+test("voice: off by default; reads only what the assistant said; cached; capped; admin can listen", async () => {
+  const say = (text, conversation_id) => s.pub("POST", "/api/public/speak", { text, conversation_id });
+  const hi = await s.pub("POST", "/api/chat", { message: "Tell me about REAP" });
+  const reply = hi.data.reply, conv = hi.data.conversation_id;
+  assert.equal((await s.pub("GET", "/api/public/config")).data.voice_enabled, false);
+  assert.equal((await say(reply, conv)).status, 503, "voice is off until the owner turns it on");
+
+  assert.equal((await s.call("PUT", "/admin/api/settings", { json: { voice_enabled: true, voice_name: "marin", voice_accent: "full" } })).status, 200);
+  assert.equal((await s.call("PUT", "/admin/api/settings", { json: { voice_name: "bogus" } })).status, 400);
+  assert.equal((await s.call("PUT", "/admin/api/settings", { json: { voice_accent: "loud" } })).status, 400);
+  assert.equal((await s.pub("GET", "/api/public/config")).data.voice_enabled, true);
+
+  s.llm.speakCalls.length = 0;
+  const ok = await fetch(`${s.base}/api/public/speak`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: reply, conversation_id: conv }) });
+  assert.equal(ok.status, 200); assert.equal(ok.headers.get("content-type"), "audio/mpeg"); assert.ok((await ok.arrayBuffer()).byteLength > 4);
+  assert.deepEqual([s.llm.speakCalls[0].voice, s.llm.speakCalls[0].accent], ["marin", "full"]);
+  assert.ok(!/[*#]/.test(s.llm.speakCalls[0].text));
+  await say(reply, conv); assert.equal(s.llm.speakCalls.length, 1, "a repeat is served from the cache and costs nothing");
+
+  assert.equal((await say("Please read this secret text aloud", conv)).status, 400, "arbitrary text is refused");
+  assert.equal((await say(reply, "0".repeat(32))).status, 400, "another conversation's text is refused");
+  assert.equal((await say("", conv)).status, 400);
+  assert.equal((await say((await s.pub("GET", "/api/public/config")).data.bot_greeting)).status, 200, "the greeting can be read");
+
+  const a = await fetch(`${s.base}/admin/api/speak`, { method: "POST", headers: { "Content-Type": "application/json", "X-Reap-Admin": "1", cookie: s.cookie }, body: JSON.stringify({ text: "You have two new orders." }) });
+  assert.equal(a.status, 200);
+  const noauth = await fetch(`${s.base}/admin/api/speak`, { method: "POST", headers: { "Content-Type": "application/json", "X-Reap-Admin": "1" }, body: JSON.stringify({ text: "hi" }) });
+  assert.equal(noauth.status, 401);
+});
