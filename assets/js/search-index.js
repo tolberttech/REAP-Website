@@ -3,7 +3,7 @@ window.REAP_SEARCH_INDEX = [
 {
 "url": "index.html",
 "title": "Home",
-"text": "A non-governmental, non-profit organization located in Children Home, Bentol City, Montserrado County, Liberia, West Africa, with a mission to provide critical needed tools, educational resources, psycho-social support and practical vocational training needed to restore hope and empowerment for children, orphans, and young adults impacted by the civil wars in Liberia. We empower and equip them to become middle-class technicians, entrepreneurial, self-sustaining and productive members of their community and the society. Since its establishment in 2003, REAP has provided livelihood and trainings for many citizens of Liberia that are currently impacting society. REAP currently has (18) full-time staff and (14) part-time staff in its administrative and academic cycle. Learn More The Latest from REAP REAP Tribute to CTN REAP VTC Institute News 'Impacting the Youth' - Third Quarter 2021 REAP NEWSLETTER 2022 - Q4 REAP VTC INSTITUTE NEWS - First Quarter 2021 Upcoming Events ‹ › Today"
+"text": "A non-governmental, non-profit organization located in Children Home, Bentol City, Montserrado County, Liberia, West Africa, with a mission to provide critical needed tools, educational resources, psycho-social support and practical vocational training needed to restore hope and empowerment for children, orphans, and young adults impacted by the civil wars in Liberia. We empower and equip them to become middle-class technicians, entrepreneurial, self-sustaining and productive members of their community and the society. Since its establishment in 2003, REAP has provided livelihood and trainings for many citizens of Liberia that are currently impacting society. REAP currently has (18) full-time staff and (14) part-time staff in its administrative and academic cycle. Learn More The Latest from REAP REAP Tribute to CTN REAP VTC Institute News 'Impacting the Youth' - Third Quarter 2021 REAP NEWSLETTER 2022 - Q4 REAP VTC INSTITUTE NEWS - First Quarter 2021 Upcoming Events ‹ › Today Fresh from our farm Order directly from REAP Send an order request"
 },
 {
 "url": "founder-history.html",
@@ -74,5 +74,15 @@ window.REAP_SEARCH_INDEX = [
 "url": "contact.html",
 "title": "Contact",
 "text": "Get in Touch We look forward to hearing from you! First Name * Last Name * Email * Subject Message Submit"
+},
+{
+"url": "farm-products.html",
+"title": "Farm & Products",
+"text": "Farm & Products Produce from the REAP farm in Bentol City. Cabbage, banana and plantain, garden vegetables, pigs and pork, fish. Add items to an order request and our team confirms availability, price and delivery before any payment is taken."
+},
+{
+"url": "order-request.html",
+"title": "Order request",
+"text": "Send an order request No payment is taken online. REAP confirms availability, price and delivery with you first. Your details delivery or collection notes."
 }
 ];

@@ -28,6 +28,8 @@ Then open http://localhost:8000.
 | VAT-ECDC | `vat-ecdc.html` | `/vat-ecdc` |
 | FICM-USA | `ficm-usa.html` | `/who-we-are` |
 | Blog | `blog.html` and `blog/*.html` | `/blog`, `/post/*` |
+| Farm & Products | `farm-products.html` | new |
+| Order request | `order-request.html` | new |
 | Contact | `contact.html` | `/contact` |
 | Search results | `search.html` | — |
 
@@ -37,6 +39,25 @@ Then open http://localhost:8000.
 - `assets/js/main.js` — menu, events calendar, gallery viewer, forms and search.
 - `assets/js/search-index.js` — page text used by the search box.
 - `assets/img/` — photos and logo; `assets/docs/` — PDF documents.
+
+## Farm & Products
+
+Visitors browse REAP's farm products on `farm-products.html`, add items to an **order request** and send it from
+`order-request.html`. No payment is taken online: REAP confirms availability, price and delivery first.
+The home page also shows a "Fresh from our farm" strip and an "Order directly from REAP" section.
+
+**Changing products.** Each product is a card in `farm-products.html` (and a tile in `index.html`), with its photo in
+`assets/img/products/`. To add or change one, edit the card and keep the matching entry in `CATALOG` at the top of
+`assets/js/order.js` (id, name, unit, photo). Prices show "Price on request" until REAP approves them.
+
+**Switching on orders.** Until one of these is filled in at the top of `assets/js/order.js`, the order page tells the
+customer ordering is not switched on yet and shows the order list to copy:
+
+- `whatsappNumber` – digits only with country code. The order opens in WhatsApp, ready to send.
+- `email` – the order opens in the customer's email app, addressed to REAP.
+- `endpoint` – a form service URL (for example Formspree). If `FORM_ENDPOINT` in `assets/js/main.js` is set, it is used too.
+
+The customer's list is kept in their own browser only (not on a server).
 
 ## Connecting the forms
 
