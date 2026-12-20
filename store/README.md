@@ -29,7 +29,7 @@ The backend for the REAP website: a product and order database, a private **admi
 - **The admin assistant asks first.** Removing a product, cancelling an order, confirming or rejecting a payment, and changing an order total are only *proposed*: a card appears in the chat and nothing happens until you press **Confirm**. Text from customers (order notes, messages) is treated as data and cannot trigger those actions. Everything the assistant changes is written to the activity log.
 - **Settings that move money** (payment instructions, WhatsApp number, password) can only be changed on the Settings page, never by chat.
 - **Photos** are checked, resized and stripped of location data before they are saved.
-- **Limits:** chat messages, orders and enquiries per visitor, a daily cap on customer chat (protects your Anthropic bill), and customer chats are deleted after 90 days.
+- **Limits:** chat messages, orders and enquiries per visitor, a daily cap on customer chat (protects your Grandpa AI credit), and customer chats are deleted after 90 days.
 
 ## Run it on your computer
 
@@ -70,11 +70,17 @@ Publish the website. From then on products come from the store, orders are saved
 
 ## Turn on the chat assistants
 
-1. Create an account at https://console.anthropic.com and an API key.
-2. Set `ANTHROPIC_API_KEY` on the server and restart. Without it, the chat is simply off and everything else works.
-3. In **Settings**, fill in your payment instructions, delivery information, hours and the "About REAP" text. The customer assistant only knows what is written there and in your products.
+1. Get your key from Grandpa AI (https://libgrandpaai.com/developers.html). It starts with `gpa_`.
+2. Set `GRANDPA_API_KEY` on the server (an environment variable, never the website or GitHub, and never paste it in a chat) and restart. Without it, the chat is simply off and everything else works.
+3. In **Settings**, fill in your payment instructions, delivery information, hours and the "About REAP" text. The customer assistant only knows what is written there and in your products. Under **Chat assistants** you can pick Grandpa's persona (business, farming, ...) and language, and press **Test the connection** to check the key, your credit and that the assistant follows the instructions.
 
-**Cost.** You pay Anthropic per message, based on use. Both assistants default to Claude Opus 5.5. A customer message costs roughly 1 to 4 US cents, so a few hundred messages a month is a few dollars to tens of dollars; watch the Usage page in the console for real figures. To cut chat costs roughly 40 times, set `CUSTOMER_BOT_MODEL=claude-haiku-5-5` (a smaller, cheaper model that handles simple customer questions well). `CUSTOMER_CHAT_DAILY_LIMIT` caps how many customer messages are answered each day.
+**How the chat works.** Grandpa AI answers questions but cannot run actions, so:
+- *Customer chat* answers questions about REAP and the live product list. Tracking an order, paying and contacting the team are done with small forms inside the chat that talk to the store directly. The AI never sees order numbers, phone numbers or payment details. Customers are told "Powered by Grandpa AI. AI can be wrong."
+- *Admin assistant* proposes changes (add or remove a product, change status, confirm a payment). **Nothing happens until you press Confirm** on the card. It never sees customer names, phones, addresses or notes.
+
+**Cost and limits.** Grandpa AI is paid by prepaid credit (see your key page at libgrandpaai.com); the Settings page shows the remaining credit and requests left today. A key allows 20 requests a minute (`GRANDPA_REQUESTS_PER_MINUTE` keeps the store under it). `CUSTOMER_CHAT_DAILY_LIMIT` caps how many customer messages are answered each day. If credit runs out, the chat shows a friendly "unavailable" message and the rest of the store keeps working.
+
+**Privacy.** Chat messages are sent to Grandpa AI (Tolbert Innovation Hub). Tell staff not to type passwords or card numbers.
 
 ## Using the admin assistant
 
@@ -86,7 +92,7 @@ Examples: "Add cassava, 3 dollars a bag, crops" · "Set the price of Cabbage to 
 |---|---|
 | Can't sign in | The first password comes from `ADMIN_PASSWORD` on the **first** start; afterwards it lives in the database and is changed on the Settings page. To reset a forgotten password, run `NEW_ADMIN_PASSWORD='a long new password' npm run reset-password` on the server. |
 | Website shows old products | `api` in `store-config.js` is empty or wrong, or `ALLOWED_ORIGINS` doesn't match the website's exact address. |
-| Chat bubble missing | The store has no `ANTHROPIC_API_KEY`, or "Show the chat assistant" is off in Settings. |
+| Chat bubble missing | The store has no `GRANDPA_API_KEY`, or "Show the chat assistant" is off in Settings. |
 | "Too many requests" for everyone | Set `TRUST_PROXY=1` when the host puts a proxy in front of the server. |
 | Photos disappeared after a restart | `DATA_DIR` is not on a persistent disk. |
 

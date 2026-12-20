@@ -9,7 +9,7 @@ function int(v, d) { const n = parseInt(v, 10); return Number.isFinite(n) && n >
 /** Reads settings from the environment at call time so tests can change them. */
 export function loadConfig(env = process.env) {
   const production = env.NODE_ENV === "production";
-  const provider = env.CHAT_PROVIDER || (env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN ? "anthropic" : "off");
+  const provider = env.CHAT_PROVIDER || (env.GRANDPA_API_KEY ? "grandpa" : "off");
   return {
     production,
     port: int(env.PORT, 8080),
@@ -19,9 +19,13 @@ export function loadConfig(env = process.env) {
     allowedOrigins: list(env.ALLOWED_ORIGINS || "http://localhost:8000,http://127.0.0.1:8000"),
     trustProxy: env.TRUST_PROXY === "1",
     secureCookies: env.SECURE_COOKIES ? env.SECURE_COOKIES === "1" : production,
-    chatProvider: provider, // "anthropic" | "mock" | "off"
-    customerModel: env.CUSTOMER_BOT_MODEL || "claude-opus-5-5",
-    adminModel: env.ADMIN_BOT_MODEL || "claude-opus-5-5",
+    chatProvider: provider, // "grandpa" | "mock" | "off"
+    grandpaKey: env.GRANDPA_API_KEY || "",
+    grandpaBaseUrl: (env.GRANDPA_BASE_URL || "https://libgrandpaai.com/v1").replace(/\/+$/, ""),
+    grandpaModel: env.GRANDPA_MODEL || "grandpa-ai",
+    grandpaAdminMode: env.GRANDPA_ADMIN_MODE === "code" ? "code" : "chat",
+    // Grandpa AI allows 20 requests a minute per key, shared by every visitor and the admin assistant.
+    llmPerMinute: int(env.GRANDPA_REQUESTS_PER_MINUTE, 18),
     customerDailyLimit: int(env.CUSTOMER_CHAT_DAILY_LIMIT, 300),
     // Many customers can share one mobile-network address, so this is generous; it only stops floods.
     orderLimitPerHour: int(env.ORDER_LIMIT_PER_HOUR, 20),

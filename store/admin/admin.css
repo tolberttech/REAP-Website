@@ -134,3 +134,6 @@ dialog .dh h2 { margin: 0; flex: 1; } dialog .db { padding: 18px 20px; } dialog 
 }
 
 .side .btn.ghost { color: #cfe5d6; border-color: rgba(255,255,255,.3); } .side .btn.ghost:hover { background: rgba(255,255,255,.1); }
+
+.reflink { background: none; border: 0; padding: 0; font: inherit; color: var(--green-dark); font-weight: 700; text-decoration: underline; cursor: pointer; }
+.bubble.user .reflink { color: #fff; }

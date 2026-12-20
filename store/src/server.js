@@ -7,5 +7,5 @@ const cfg = loadConfig();
 const { app } = await createApp(cfg);
 app.listen(cfg.port, () => {
   console.log(`[store] REAP Store running on port ${cfg.port}`);
-  console.log(`[store] Admin panel: /admin   Chat assistants: ${cfg.chatProvider === "anthropic" ? "on (Claude)" : cfg.chatProvider === "mock" ? "TEST MODE (mock)" : "off (no ANTHROPIC_API_KEY)"}`);
+  console.log(`[store] Admin panel: /admin   Chat assistants: ${cfg.chatProvider === "grandpa" ? "on (Grandpa AI)" : cfg.chatProvider === "mock" ? "TEST MODE (mock)" : "off (no GRANDPA_API_KEY)"}`);
 });

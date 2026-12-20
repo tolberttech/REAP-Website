@@ -19,9 +19,13 @@ export const DEFAULT_SETTINGS = {
     { id: "cash", label: "Cash on delivery or at pick-up", type: "cash", instructions: "Pay in cash when your order is delivered or collected.", enabled: true },
   ],
   chat_enabled: true,
+  grandpa_persona: "business",
+  grandpa_language: "english",
   bot_greeting: "Hi! I'm REAP's AI assistant. I can help with our farm products, orders and questions about REAP. How can I help?",
 };
 
+export const PERSONAS = ["general", "homework", "business", "farming", "culture"];
+export const LANGUAGES = ["english", "liberian-english", "kpelle", "vai", "bassa"];
 const LIMITS = { business_name: 120, about: 4000, whatsapp_number: 20, contact_email: 120, hours: 300, delivery_info: 600, bot_greeting: 300 };
 
 export function getSettings(db) {
@@ -39,6 +43,10 @@ export function validateSettings(patch) {
     if (k in LIMITS) {
       if (typeof v !== "string" || v.length > LIMITS[k]) throw new UserError(`"${k}" must be text up to ${LIMITS[k]} characters.`);
       clean[k] = v.trim();
+    } else if (k === "grandpa_persona") {
+      if (!PERSONAS.includes(v)) throw new UserError(`Persona must be one of: ${PERSONAS.join(", ")}.`); clean[k] = v;
+    } else if (k === "grandpa_language") {
+      if (!LANGUAGES.includes(v)) throw new UserError(`Language must be one of: ${LANGUAGES.join(", ")}.`); clean[k] = v;
     } else if (k === "chat_enabled") {
       clean[k] = !!v;
     } else if (k === "categories") {

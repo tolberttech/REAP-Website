@@ -20,6 +20,11 @@ function h(tag, props, ...kids) {
   kids.forEach(add);
   return el;
 }
+/** Text with order references (OR-2026-0001) turned into buttons that open the order. */
+function withOrderLinks(text) {
+  return String(text).split(/(OR-\d{4}-\d{4})/g).map((part) => (/^OR-\d{4}-\d{4}$/.test(part)
+    ? h("button", { class: "reflink", type: "button", onclick: () => orderDialog(part), text: part }) : part));
+}
 const clear = (el) => { while (el.firstChild) el.removeChild(el.firstChild); return el; };
 
 /* ---------- API ---------- */
@@ -311,7 +316,7 @@ const SUGGEST = ["What needs my attention today?", "Show new orders", "List all 
 async function assistant(v) {
   v.append(h("div", { class: "head" }, h("h1", { text: "Assistant" }), h("span", { class: "muted small", text: "Add or change products, check orders and payments, and more, by chatting." }), h("span", { class: "spacer" }),
     h("button", { class: "btn ghost small", type: "button", onclick: () => { chat.id = ""; chat.msgs = []; chat.pending = []; chat.images = []; sessionStorage.removeItem("reap_admin_conv"); render(); }, text: "New chat" })));
-  if (!state.me.chat) { v.append(h("div", { class: "warn", text: "The assistant is switched off because this server has no ANTHROPIC_API_KEY yet. Everything else in the admin panel works. See the setup guide to add a key." })); }
+  if (!state.me.chat) { v.append(h("div", { class: "warn", text: "The assistant is switched off because this server has no GRANDPA_API_KEY yet. Everything else in the admin panel works. See the setup guide to add your Grandpa AI key." })); }
   const msgs = h("div", { class: "msgs", "aria-live": "polite" });
   const input = h("textarea", { placeholder: "Message the assistant… e.g. “Add Fresh Pepper, 5 dollars a bag”", rows: 1, "aria-label": "Message", onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } } });
   const attach = h("div", { class: "attach" }); const file = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", class: "hidden", onchange: upload });
@@ -321,10 +326,10 @@ async function assistant(v) {
 
   function draw() {
     clear(msgs);
-    if (!chat.msgs.length) msgs.append(h("div", { class: "bubble bot", text: "Hi! I can add and edit products, check orders and payments, and report on sales. Attach a photo of a product and I'll help write the listing. For anything that removes, cancels or confirms money, I'll ask you to press a button first." }));
+    if (!chat.msgs.length) msgs.append(h("div", { class: "bubble bot", text: "Hi! I can add and edit products, check orders and payments, and report on sales. Attach a photo of a product and I'll help write the listing. Whenever I change something, I prepare it first and you press Confirm, so nothing happens by mistake. (Powered by Grandpa AI.)" }));
     chat.msgs.forEach((m) => { const imgs = [...String(m.content).matchAll(/\[Attached photo: (\/uploads\/[a-f0-9]{32}\.jpg)\]/g)].map((x) => x[1]); const text = String(m.content).replace(/\[Attached photo: [^\]]+\]\n?/g, "").trim();
-      msgs.append(h("div", { class: "bubble " + (m.role === "user" ? "user" : m.role === "sys" ? "sys" : "bot") }, imgs.map((src) => h("img", { src, alt: "Attached photo" })), text)); });
-    chat.pending.forEach((p) => msgs.append(h("div", { class: "action-card" }, h("div", { class: "t", text: "Needs your approval" }), h("div", { text: p.summary }),
+      msgs.append(h("div", { class: "bubble " + (m.role === "user" ? "user" : m.role === "sys" ? "sys" : "bot") }, imgs.map((src) => h("img", { src, alt: "Attached photo" })), m.role === "user" ? text : withOrderLinks(text))); });
+    chat.pending.forEach((p) => msgs.append(h("div", { class: "action-card" }, h("div", { class: "t", text: "Press Confirm to apply this change" }), h("div", { text: p.summary }),
       h("div", { class: "row", style: "margin-top:10px" }, h("button", { class: "btn small", type: "button", onclick: () => resolve(p, true), text: "Confirm" }), h("button", { class: "btn ghost small", type: "button", onclick: () => resolve(p, false), text: "Cancel" })))));
     if (chat.busy) msgs.append(h("div", { class: "bubble bot muted", text: "Thinking…" }));
     attach.replaceChildren(...chat.images.map((p) => h("div", { class: "thumb", style: "position:relative" }, h("img", { class: "thumb", src: p, alt: "" }), h("button", { class: "x", type: "button", "aria-label": "Remove photo", style: "position:absolute;top:-8px;right:-6px;background:#fff;border-radius:50%;width:22px;height:22px;padding:0;font-size:1rem;box-shadow:0 1px 4px rgba(0,0,0,.3)", onclick: () => { chat.images = chat.images.filter((x) => x !== p); draw(); }, text: "×" }))));
@@ -369,6 +374,17 @@ async function settings(v) {
   const [dvL, dvE] = text("delivery_info", "Delivery information", "Areas you deliver to, delivery fees, pick-up details. The chat assistant uses this.", true, 600);
   const catE = h("input", { type: "text", value: s.categories.join(", ") });
   const chatOn = h("input", { type: "checkbox", checked: s.chat_enabled }); const [grL, grE] = text("bot_greeting", "Chat greeting", "", false, 300);
+  const persona = h("select", {}, ["business", "farming", "general", "culture", "homework"].map((x) => h("option", { value: x, selected: s.grandpa_persona === x, text: x })));
+  const language = h("select", {}, [["english", "English"], ["liberian-english", "Liberian English"], ["kpelle", "Kpelle"], ["vai", "Vai"], ["bassa", "Bassa"]].map(([x, l]) => h("option", { value: x, selected: s.grandpa_language === x, text: l })));
+  const ai = r.ai || {}; const aiResult = h("div", { class: "small muted grow", role: "status" });
+  const aiBox = r.chat_available
+    ? h("div", { class: "notice" }, "Grandpa AI is connected.", ai.credit_remaining_usd !== null && ai.credit_remaining_usd !== undefined ? ` Credit left: US$${Number(ai.credit_remaining_usd).toFixed(2)}.` : "", ai.requests_left_today !== null && ai.requests_left_today !== undefined ? ` Requests left today: ${ai.requests_left_today}.` : "", ai.last_error ? ` Last problem: ${ai.last_error}.` : "")
+    : h("div", { class: "warn", text: "Not connected yet: the server needs a GRANDPA_API_KEY. Until then customers see the order form and WhatsApp instead of the chat." });
+  async function testAi() {
+    aiResult.textContent = "Testing…";
+    try { const t = await api("POST", "/chat/test"); aiResult.textContent = t.message || (t.key_ok ? "Key accepted." : "Key not accepted."); aiResult.className = "small grow " + (t.follows_json ? "" : "muted"); }
+    catch (e) { aiResult.textContent = e.message; }
+  }
   let methods = s.payment_methods.map((m) => ({ ...m }));
   const mBox = h("div");
   function drawMethods() {
@@ -385,7 +401,7 @@ async function settings(v) {
     err.classList.add("hidden"); save.disabled = true;
     try {
       await api("PUT", "/settings", { business_name: nameE.value, about: aboutE.value, whatsapp_number: waE.value, contact_email: emE.value, hours: hrE.value, delivery_info: dvE.value,
-        categories: catE.value.split(",").map((x) => x.trim()).filter(Boolean), chat_enabled: chatOn.checked, bot_greeting: grE.value, payment_methods: methods });
+        categories: catE.value.split(",").map((x) => x.trim()).filter(Boolean), chat_enabled: chatOn.checked, bot_greeting: grE.value, grandpa_persona: persona.value, grandpa_language: language.value, payment_methods: methods });
       toast("Settings saved.");
     } catch (x) { err.textContent = x.message; err.classList.remove("hidden"); window.scrollTo({ top: 0, behavior: "smooth" }); }
     save.disabled = false;
@@ -394,8 +410,11 @@ async function settings(v) {
   v.append(h("div", { class: "head" }, h("h1", { text: "Settings" }), h("span", { class: "spacer" }), save), err,
     h("div", { class: "card" }, h("h2", { text: "Business" }), nameL, aboutL, h("div", { class: "grid2" }, waL, emL), h("div", { class: "grid2" }, hrL, h("label", { class: "field" }, "Product categories", catE, h("span", { class: "hint", text: "Comma separated, e.g. crops, livestock, fish, other" }))), dvL),
     h("div", { class: "card" }, h("h2", { text: "How customers pay" }), h("p", { class: "muted small", text: "Payment instructions are shared only after you confirm an order, and only to the customer who placed it. Customers pay outside the website; you confirm the money arrived before marking an order paid." }), mBox),
-    h("div", { class: "card" }, h("h2", { text: "Chat assistants" }), r.chat_available ? h("div", { class: "notice", text: `The assistants are connected. Customer chat uses ${r.models.customer}; this admin assistant uses ${r.models.admin}.` }) : h("div", { class: "warn", text: "Not connected yet: the server needs an ANTHROPIC_API_KEY. Until then customers see the order form and WhatsApp instead of the chat." }),
-      h("label", { class: "check" }, chatOn, "Show the chat assistant on the website"), grL),
+    h("div", { class: "card" }, h("h2", { text: "Chat assistants (Grandpa AI)" }), aiBox,
+      h("label", { class: "check" }, chatOn, "Show the chat assistant on the website"), grL,
+      h("div", { class: "grid2" }, h("label", { class: "field" }, "Customer assistant style", persona, h("span", { class: "hint", text: "Business suits a store. Farming is good for crop and animal questions." })),
+        h("label", { class: "field" }, "Customer assistant language", language, h("span", { class: "hint", text: "English, Liberian English, Kpelle, Vai or Bassa." }))),
+      h("div", { class: "row" }, h("button", { class: "btn light small", type: "button", onclick: testAi, text: "Test the connection" }), aiResult)),
     h("div", { class: "card" }, h("h2", { text: "Change password" }), h("div", { class: "grid3" }, h("label", { class: "field", }, "Current password", cur), h("label", { class: "field" }, "New password (10+ characters)", nw), h("label", { class: "field" }, "Repeat new password", nw2)),
       h("button", { class: "btn light", type: "button", text: "Change password", onclick: async () => { if (nw.value !== nw2.value) return toast("The new passwords don't match.", true); try { await api("POST", "/password", { current: cur.value, next: nw.value }); cur.value = nw.value = nw2.value = ""; toast("Password changed."); } catch (x) { fail(x); } } })));
 }

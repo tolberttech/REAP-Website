@@ -12,9 +12,10 @@ import * as orders from "./orders.js";
 import * as enquiries from "./enquiries.js";
 import { saveImage, MAX_UPLOAD_BYTES, UPLOAD_PATH_RE, uploadExists } from "./images.js";
 import { seedProducts } from "./seed.js";
-import { createLlm } from "./chat/llm.js";
+import { createLlm, describeLlmError } from "./chat/llm.js";
 import { runTurn, customerChatsToday, purgeOldChats, loadHistory } from "./chat/engine.js";
 import { listPending, resolvePending } from "./chat/admin-tools.js";
+import { parseToolCall } from "./chat/engine.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SESSION_MS = 12 * 3600_000;
@@ -84,10 +85,20 @@ export async function createApp(cfg) {
     res.status(201);
     return { order: { ...orders.customerView(o), customer_name: o.customer_name }, whatsapp_number: getSettings(db).whatsapp_number };
   }));
-  publicApi.post("/public/orders/lookup", asyncJson((req) => {
-    if (limiter.count(`lookup:${ipKey(req)}`, 3600_000) >= 8) throw new UserError("Too many unsuccessful lookups. Please wait a while.", 429, "rate_limited");
-    try { return { order: orders.customerView(orders.getOrderForCustomer(db, req.body?.ref, req.body?.phone)) }; }
+  // Customers prove it is their order with the reference AND the phone number used. Wrong guesses are limited.
+  const verifyOrder = (req) => {
+    if (limiter.count(`lookup:${ipKey(req)}`, 3600_000) >= 8) throw new UserError("Too many unsuccessful lookups. Please wait a while or contact REAP on WhatsApp.", 429, "rate_limited");
+    try { return orders.getOrderForCustomer(db, req.body?.ref, req.body?.phone); }
     catch (e) { if (e instanceof UserError && e.status === 404) limiter.record(`lookup:${ipKey(req)}`); throw e; }
+  };
+  const payLimit = (req) => { if (!limiter.take(`pay:${ipKey(req)}`, 30, 3600_000)) throw new UserError("Too many payment steps from this connection. Please try again later or contact REAP.", 429, "rate_limited"); };
+  publicApi.post("/public/orders/lookup", asyncJson((req) => ({ order: orders.customerView(verifyOrder(req)) })));
+  publicApi.post("/public/orders/payment/options", asyncJson((req) => { const o = verifyOrder(req); return { order: orders.customerView(o), payment: orders.paymentOptions(db, o.ref) }; }));
+  publicApi.post("/public/orders/payment/method", asyncJson((req) => { const o = verifyOrder(req); payLimit(req); const r = orders.choosePaymentMethod(db, o.ref, String(req.body?.method_id || ""), { actor: "customer (website)" }); return { payment_status: r.payment_status, payment_method: r.payment_method }; }));
+  publicApi.post("/public/orders/payment/reference", asyncJson((req) => {
+    const o = verifyOrder(req); payLimit(req);
+    const r = orders.submitPaymentReference(db, o.ref, { method_id: String(req.body?.method_id || ""), reference: req.body?.reference, amount: req.body?.amount }, { actor: "customer (website)" });
+    return { payment_status: r.payment_status, message: "Thank you. REAP will check your payment and update your order. It is not confirmed until then." };
   }));
   publicApi.post("/public/enquiries", asyncJson((req, res) => {
     if (!limiter.take(`enq:${ipKey(req)}`, 6, 3600_000)) throw new UserError("Too many messages from this connection. Please try again later.", 429, "rate_limited");
@@ -99,7 +110,7 @@ export async function createApp(cfg) {
     if (!limiter.take(`chat:${ipKey(req)}`, cfg.chatRatePer5Min, 300_000)) throw new UserError("You're sending messages very quickly. Please wait a moment.", 429, "rate_limited");
     if (customerChatsToday(db) >= cfg.customerDailyLimit) throw new UserError("Our chat assistant is very busy today. Please use the order form or WhatsApp and the team will help you.", 503, "chat_busy");
     const conv = typeof req.body?.conversation_id === "string" ? req.body.conversation_id : undefined;
-    const out = await runTurn({ db, cfg, llm, kind: "customer", conversationId: conv, text: req.body?.message, ctx: { db, dataDir: cfg.dataDir, limiter, ipKey: ipKey(req), orderLimit: cfg.orderLimitPerHour } });
+    const out = await runTurn({ db, cfg, llm, kind: "customer", conversationId: conv, text: req.body?.message, ctx: { db, dataDir: cfg.dataDir, limiter, ipKey: ipKey(req) } });
     if (out.conversation_id) db.prepare("UPDATE chat_conversations SET ip_hash = ? WHERE id = ? AND ip_hash = ''").run(ipKey(req), out.conversation_id);
     return { conversation_id: out.conversation_id, reply: out.reply };
   }));
@@ -137,7 +148,7 @@ export async function createApp(cfg) {
   });
 
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } });
-  adminApi.get("/me", asyncJson(() => ({ ok: true, chat: !!llm, overview: orders.overview(db) })));
+  adminApi.get("/me", asyncJson(() => ({ ok: true, chat: !!llm, ai: llm?.state || null, overview: orders.overview(db) })));
   adminApi.get("/overview", asyncJson(() => orders.overview(db)));
 
   // products
@@ -164,7 +175,7 @@ export async function createApp(cfg) {
   adminApi.post("/enquiries/:id/status", asyncJson((req) => enquiries.setEnquiryStatus(db, req.params.id, String(req.body?.status || ""))));
 
   // settings, password, activity
-  adminApi.get("/settings", asyncJson(() => ({ settings: getSettings(db), chat_available: !!llm, models: { customer: cfg.customerModel, admin: cfg.adminModel } })));
+  adminApi.get("/settings", asyncJson(() => ({ settings: getSettings(db), chat_available: !!llm, ai: { provider: llm?.kind || "off", model: cfg.grandpaModel, ...(llm?.state || {}) } })));
   adminApi.put("/settings", asyncJson((req) => { const r = saveSettings(db, req.body || {}); audit(db, "admin", "settings", "settings", "", r.changed); return { ...r, settings: getSettings(db) }; }));
   adminApi.post("/password", asyncJson((req, res) => {
     const row = db.prepare("SELECT password_hash, pw_version FROM admin WHERE id = 1").get();
@@ -180,7 +191,7 @@ export async function createApp(cfg) {
 
   // admin assistant
   adminApi.post("/chat", asyncJson(async (req) => {
-    if (!llm) throw new UserError("The assistant needs an ANTHROPIC_API_KEY on the server. Everything else in the admin panel works without it.", 503, "chat_unavailable");
+    if (!llm) throw new UserError("The assistant needs a GRANDPA_API_KEY on the server. Everything else in the admin panel works without it.", 503, "chat_unavailable");
     if (!limiter.take("adminchat", 60, 300_000)) throw new UserError("Slow down a little: too many messages in a short time.", 429, "rate_limited");
     const imagePaths = (Array.isArray(req.body?.images) ? req.body.images : []).filter((p) => typeof p === "string" && UPLOAD_PATH_RE.test(p) && uploadExists(cfg.dataDir, p)).slice(0, 3);
     return runTurn({ db, cfg, llm, kind: "admin", conversationId: typeof req.body?.conversation_id === "string" ? req.body.conversation_id : undefined, text: req.body?.message, imagePaths, ctx: { db, dataDir: cfg.dataDir, limiter, ipKey: "admin" } });
@@ -191,8 +202,21 @@ export async function createApp(cfg) {
     if (!ok) return { messages: [], pending: [] };
     return { messages: loadHistory(db, id), pending: listPending(db, id) };
   }));
-  adminApi.post("/actions/:id/confirm", asyncJson((req) => resolvePending(db, req.params.id, true)));
-  adminApi.post("/actions/:id/cancel", asyncJson((req) => resolvePending(db, req.params.id, false)));
+  adminApi.post("/actions/:id/confirm", asyncJson((req) => resolvePending(db, cfg.dataDir, req.params.id, true)));
+  adminApi.post("/actions/:id/cancel", asyncJson((req) => resolvePending(db, cfg.dataDir, req.params.id, false)));
+  // Checks the Grandpa AI key and whether it answers in the JSON form the admin assistant needs.
+  adminApi.post("/chat/test", asyncJson(async () => {
+    if (!llm) throw new UserError("No GRANDPA_API_KEY is set on the server.", 503, "chat_unavailable");
+    if (!limiter.take("aitest", 6, 300_000)) throw new UserError("Please wait a moment before testing again.", 429, "rate_limited");
+    const out = { key_ok: false, answers: false, follows_json: false, info: null, message: "" };
+    try { out.info = await llm.keyInfo(); out.key_ok = true; } catch (e) { out.message = describeLlmError(e, "admin"); return out; }
+    try {
+      const r = await llm.complete({ messages: [{ role: "system", content: 'Reply with ONLY this JSON and nothing else: {"tool":"get_store_overview","input":{}}' }, { role: "user", content: "Run the overview." }], maxTokens: 60, temperature: 0, persona: "business", language: "english" });
+      out.answers = true; out.follows_json = parseToolCall(r.text)?.tool === "get_store_overview"; out.sample = r.text.slice(0, 160);
+      out.message = out.follows_json ? "Connected. The assistant answers in the form the admin panel needs." : "Connected, but the assistant did not answer in JSON. Customer chat will work; the admin assistant may be unreliable. You can try GRANDPA_ADMIN_MODE=code.";
+    } catch (e) { out.message = describeLlmError(e, "admin"); }
+    return out;
+  }));
   app.use("/admin/api", adminApi);
 
   /* ------------------------------ admin panel (static) ------------------------------ */

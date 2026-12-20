@@ -26,6 +26,6 @@ export async function startServer(extraEnv = {}) {
   };
   const login = () => call("POST", "/admin/api/login", { json: { password: "correct-horse-battery" } });
   const pub = (method, url, json, extra = {}) => call(method, url, { json, auth: false, csrf: false, ...extra });
-  return { cfg, ...ctl, server, base, call, login, pub, get cookie() { return cookie; }, clearCookie() { cookie = ""; },
+  return { cfg, ...ctl, llm: ctl.llm, server, base, call, login, pub, get cookie() { return cookie; }, clearCookie() { cookie = ""; },
     async stop() { await new Promise((r) => server.close(r)); ctl.close(); fs.rmSync(dataDir, { recursive: true, force: true }); } };
 }
