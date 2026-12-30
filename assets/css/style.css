@@ -317,7 +317,7 @@ p:last-child { margin-bottom: 0; }
 }
 .cal-month { font-size: 17px; font-weight: 300; min-width: 150px; }
 .cal-today {
-  background: var(--copper);
+  background: var(--copper-text);
   color: #fff;
   border: 0;
   font-family: var(--font);
