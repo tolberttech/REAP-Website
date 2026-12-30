@@ -23,11 +23,14 @@ import { portalRoutes, publicContent, firstAdmin, sendReminders } from "./portal
 import { backupIfDue } from "./portal/backup.js";
 import { purgeSessions } from "./portal/auth.js";
 
+import { startMail, stopMail, sendWaiting, staffDigests, purgeMail } from "./mail.js";
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SESSION_MS = 12 * 3600_000;
 
 export async function createApp(cfg) {
   const db = openDb(cfg.dataDir);
+  startMail(db, cfg);
   const limiter = createLimiter();
   const llm = createLlm(cfg);
   const secret = cfg.sessionSecret || crypto.randomBytes(32).toString("hex");
@@ -321,8 +324,10 @@ export async function createApp(cfg) {
   });
 
   const daily = () => { purgeOldChats(db); purgeVoiceCache(cfg.dataDir); purgeSessions(db); };
-  const hourly = () => { for (const job of [() => sendReminders(db), () => cfg.autoBackup && backupIfDue(db, cfg)]) try { job(); } catch (e) { console.error("[store] scheduled job failed:", e.message); } };
-  const purgeTimer = setInterval(daily, 24 * 3600_000), hourTimer = setInterval(hourly, 3600_000), firstRun = setTimeout(hourly, 10_000); for (const t of [purgeTimer, hourTimer, firstRun]) t.unref();
-  return { app, db, llm, close() { clearInterval(purgeTimer); clearInterval(hourTimer); clearTimeout(firstRun); try { db.close(); } catch { /* closed */ } } };
+  const hourly = () => { for (const job of [() => sendReminders(db), () => purgeMail(db), () => cfg.autoBackup && backupIfDue(db, cfg)]) try { job(); } catch (e) { console.error("[store] scheduled job failed:", e.message); } };
+  const purgeTimer = setInterval(daily, 24 * 3600_000), hourTimer = setInterval(hourly, 3600_000), firstRun = setTimeout(hourly, 10_000);
+  const mailTimer = setInterval(() => { try { staffDigests(db); } catch (e) { console.error("[store] email notices failed:", e.message); } sendWaiting(db).catch((e) => console.error("[store] email failed:", e.message)); }, 60_000);
+  for (const t of [purgeTimer, hourTimer, firstRun, mailTimer]) t.unref();
+  return { app, db, llm, close() { clearInterval(purgeTimer); clearInterval(hourTimer); clearTimeout(firstRun); clearInterval(mailTimer); stopMail(db); try { db.close(); } catch { /* closed */ } } };
 }
 export { normalizePhone };

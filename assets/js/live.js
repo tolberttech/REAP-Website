@@ -71,6 +71,14 @@
     var b = el("div", "post-body"); paragraphs(b, p.body); story.appendChild(b);
   }).catch(function (e) { story.textContent = ""; story.appendChild(el("h1", "", "This story isn't available")); story.appendChild(el("p", "", why(e))); });
 
+  /* ---------- partners who agreed to be named ---------- */
+  var partners = document.getElementById("partner-list");
+  if (partners) call("/public/partners").then(function (r) {
+    var ul = partners.querySelector("ul"), TYPE = { donor: "Donor", partner: "Partner", government: "Government", church: "Church", individual: "Individual" };
+    (r.partners || []).forEach(function (p) { var li = el("li"); li.appendChild(el("b", "", p.name)); li.appendChild(el("span", "", TYPE[p.kind] || "")); ul.appendChild(li); });
+    partners.hidden = !(r.partners || []).length;
+  }).catch(function () { /* the page stands without the list */ });
+
   /* ---------- order tracking and payment reference ---------- */
   if (!track) return;
   var STEPS = [["received", "Request received"], ["confirmed", "Confirmed by REAP"], ["preparing", "Being prepared"], ["ready", "Ready"], ["dispatched", "On the way"], ["delivered", "Delivered"]];

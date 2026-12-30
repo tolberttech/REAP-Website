@@ -41,6 +41,10 @@ export function loadConfig(env = process.env) {
     // Many customers can share one mobile-network address, so this is generous; it only stops floods.
     orderLimitPerHour: int(env.ORDER_LIMIT_PER_HOUR, 20),
     chatRatePer5Min: int(env.CHAT_RATE_PER_5MIN, 30),
+    // Email (optional). Off until SMTP_HOST and MAIL_FROM are set.
+    mail: { host: env.SMTP_HOST || "", port: int(env.SMTP_PORT, 587), user: env.SMTP_USER || "", pass: env.SMTP_PASS || "", from: env.MAIL_FROM || "", replyTo: env.MAIL_REPLY_TO || "" },
+    siteUrl: (env.SITE_URL || list(env.ALLOWED_ORIGINS).find((o) => o.startsWith("https://")) || "").replace(/\/+$/, ""), // used in links inside emails
+    portalUrl: (env.PORTAL_URL || env.RENDER_EXTERNAL_URL || "").replace(/\/+$/, ""),
     serveSiteDir: env.SERVE_SITE_DIR ? path.resolve(env.SERVE_SITE_DIR) : "",
   };
 }

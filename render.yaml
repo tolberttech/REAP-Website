@@ -19,3 +19,10 @@ services:
       - { key: ADMIN_PASSWORD, sync: false }
       - { key: PORTAL_ADMIN_EMAIL, sync: false }
       - { key: BACKUP_KEY, sync: false }
+      - { key: PORTAL_URL, value: "https://portal.reapwestafrica.org" }
+      # Optional email; leave empty to keep it off
+      - { key: SMTP_HOST, sync: false }
+      - { key: SMTP_PORT, value: "587" }
+      - { key: SMTP_USER, sync: false }
+      - { key: SMTP_PASS, sync: false }
+      - { key: MAIL_FROM, sync: false }

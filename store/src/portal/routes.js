@@ -21,6 +21,7 @@ import { dashboard, report, reportList, reportSheets } from "./reports.js";
 import { toCsv, toXlsx, parseCsv } from "./sheet.js";
 import { orderPayments, orderBalance, receiveForOrder } from "./money.js";
 import { expiring } from "./stock.js";
+import { mailOn, mailStatus, queueMail, sendWaiting } from "../mail.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const today = () => new Date().toISOString().slice(0, 10);
@@ -60,7 +61,7 @@ export function portalRoutes({ db, cfg, limiter, ipKey, asyncJson }) {
   });
 
   /* ---------- signing in ---------- */
-  const session = (ctx) => { const s = auth.stage(db, ctx), u = auth.publicUser(ctx.user); return s === "ready" ? { stage: s, user: u, ...rec.describe(ctx.user), roles: Object.fromEntries(Object.entries(ROLES).map(([k, r]) => [k, r.label])), dashboards: DASHBOARDS[ctx.user.role] || [], sales: SALES[ctx.user.role] || [], reports: reportList(ctx.user), approvals: rec.approvals(db, ctx.user).filter((a) => !a.own).length, unread: db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL").get(ctx.user.id).n, demo: cfg.demo } : { stage: s, user: { id: u.id, name: u.name } }; };
+  const session = (ctx) => { const s = auth.stage(db, ctx), u = auth.publicUser(ctx.user); return s === "ready" ? { stage: s, user: u, ...rec.describe(ctx.user), roles: Object.fromEntries(Object.entries(ROLES).map(([k, r]) => [k, r.label])), dashboards: DASHBOARDS[ctx.user.role] || [], sales: SALES[ctx.user.role] || [], reports: reportList(ctx.user), approvals: rec.approvals(db, ctx.user).filter((a) => !a.own).length, email_on: mailOn(db), unread: db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL").get(ctx.user.id).n, demo: cfg.demo } : { stage: s, user: { id: u.id, name: u.name } }; };
   api.post("/login", asyncJson((req, res) => { const s = auth.login(db, limiter, ipKey(req), req.body || {}); res.setHeader("Set-Cookie", cookie(s.token, s.maxAge)); return session(auth.readUser(db, s.token)); }));
   api.post("/logout", (req, res) => { if (req.who) { db.prepare("DELETE FROM user_sessions WHERE token_hash = ?").run(req.who.session.token_hash); audit(db, rec.actorName(req.who.user), "sign_out", "user", req.who.user.id, ""); } res.setHeader("Set-Cookie", cookie("", 0)); res.json({ ok: true }); });
   api.use((req, res, next) => next(req.who ? undefined : new UserError("Please sign in.", 401, "unauthorized")));
@@ -74,6 +75,8 @@ export function portalRoutes({ db, cfg, limiter, ipKey, asyncJson }) {
   api.post("/account/mfa/finish", pastPassword, asyncJson((req) => auth.finishMfa(db, limiter, req.who, req.body?.code)));
   api.use((req, res, next) => next(auth.stage(db, req.who) !== "ready" ? new UserError("Finish setting up your account first.", 403, "setup_needed") : undefined));
   api.use((req, res, next) => { req.user = req.who.user; next(); });
+
+  api.put("/account/email", asyncJson((req) => { db.prepare("UPDATE users SET email_notices = ? WHERE id = ?").run(req.body?.on === true ? 1 : 0, req.user.id); return again(req); }));
 
   /* ---------- notifications, approvals, search ---------- */
   api.get("/notifications", asyncJson((req) => ({ notifications: db.prepare("SELECT id, at, text, link, read_at FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 60").all(req.user.id) })));
@@ -155,7 +158,8 @@ export function portalRoutes({ db, cfg, limiter, ipKey, asyncJson }) {
   api.patch("/admin/users/:id", role("admin"), asyncJson((req) => ({ user: auth.updateUser(db, req.user, req.params.id, req.body || {}) })));
   api.post("/admin/users/:id/reset", role("admin"), asyncJson((req) => auth.resetUser(db, req.user, req.params.id, { mfa: req.body?.mfa === true })));
   api.get("/admin/activity", role("admin", "ed"), asyncJson((req) => { const q = `%${String(req.query.q || "").slice(0, 60)}%`; return { activity: db.prepare("SELECT id, at, actor, action, entity, entity_id FROM audit_log WHERE (actor LIKE ? OR action LIKE ? OR entity LIKE ?) AND id < ? ORDER BY id DESC LIMIT 100").all(q, q, q, Number(req.query.before) || 1e15) }; }));
-  api.get("/admin/settings", role("admin", "ed"), asyncJson(() => { const s = getSettings(db); return { portal: portalSettings(db), website: { whatsapp_number: s.whatsapp_number, contact_email: s.contact_email, hours: s.hours, delivery_info: s.delivery_info, payment_methods: s.payment_methods }, roles: Object.entries(ROLES).map(([id, r]) => [id, r.label]), backup: { encrypted: !!cfg.backupKey } }; }));
+  api.get("/admin/settings", role("admin", "ed"), asyncJson(() => { const s = getSettings(db); return { portal: portalSettings(db), website: { whatsapp_number: s.whatsapp_number, contact_email: s.contact_email, hours: s.hours, delivery_info: s.delivery_info, payment_methods: s.payment_methods }, roles: Object.entries(ROLES).map(([id, r]) => [id, r.label]), backup: { encrypted: !!cfg.backupKey }, email: mailStatus(db) }; }));
+  api.post("/admin/email/test", role("admin"), asyncJson(async (req) => { if (!mailOn(db)) throw new UserError("Email isn't set up on the server yet."); if (!limiter.take("mailtest", 5, 3600_000)) throw new UserError("Please wait before sending another test.", 429, "rate_limited"); if (!queueMail(db, req.user.email, "Test message from the REAP portal", "Email from the REAP portal is working.")) throw new UserError("Too many emails went to your address today. Try again tomorrow."); await sendWaiting(db); return mailStatus(db); }));
   // Approval limits are a management decision, so only the Executive Director changes them; the administrator handles the rest.
   api.put("/admin/settings", role("admin", "ed"), asyncJson((req) => {
     const p = req.body?.portal || {}, st = db.prepare("INSERT INTO portal_settings (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"), edOnly = ["approval_usd", "approval_lrd", "sales_target_usd", "retention_years"], changed = [], before = portalSettings(db);
@@ -185,6 +189,8 @@ export function publicContent(router, { db, limiter, ipKey, asyncJson }) {
   router.get("/public/posts", asyncJson(() => ({ posts: db.prepare(`SELECT * FROM p_posts WHERE ${live} ORDER BY published_at DESC LIMIT 60`).all().map((p) => shape(p)) })));
   router.get("/public/posts/:id", asyncJson((req) => { const p = db.prepare(`SELECT * FROM p_posts WHERE id = ? AND ${live}`).get(Number(req.params.id) || 0); if (!p) throw notFound("That story is not on the website."); return { post: shape(p, true) }; }));
   router.get("/public/texts", asyncJson(() => ({ texts: Object.fromEntries(db.prepare("SELECT slot, content FROM p_site_texts WHERE archived_at IS NULL").all().map((t) => [t.slot, t.content])) })));
+  // Only partners who agreed to be named, and only their name and type.
+  router.get("/public/partners", asyncJson(() => ({ partners: db.prepare("SELECT name, kind FROM p_donors WHERE public_ok = 1 AND archived_at IS NULL ORDER BY name COLLATE NOCASE LIMIT 200").all() })));
   router.post("/public/subscribe", asyncJson((req, res) => {
     if (!limiter.take(`sub:${ipKey(req)}`, 6, 3600_000)) throw new UserError("Please try again later.", 429, "rate_limited"); const email = String(req.body?.email || "").trim().toLowerCase(), name = String(req.body?.name || "").trim().slice(0, 120), t = new Date().toISOString();
     if (email.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new UserError("Please enter a valid email address."); db.prepare("INSERT OR IGNORE INTO p_subscribers (email, name, created_at, updated_at) VALUES (?,?,?,?)").run(email, name, t, t); res.status(201); return { ok: true };

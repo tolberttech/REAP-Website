@@ -84,5 +84,10 @@ window.REAP_SEARCH_INDEX = [
 "url": "order-request.html",
 "title": "Order request",
 "text": "Send an order request No payment is taken online. REAP confirms availability, price and delivery with you first. Your details delivery or collection notes."
+},
+{
+"url": "partners.html",
+"title": "Partners & Donors",
+"text": "Partners and donors. How to work with REAP: sponsor training, support a programme, buy from the farm. Government of Liberia, UNDP, Pointman Leadership Institute."
 }
 ];
