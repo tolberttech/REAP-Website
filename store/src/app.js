@@ -304,6 +304,8 @@ export async function createApp(cfg) {
     const dir = (d) => express.static(path.join(cfg.serveSiteDir, d), { dotfiles: "deny" });
     app.use("/assets", dir("assets")); app.use("/blog", dir("blog"));
     app.get(["/", "/:page"], (req, res, next) => { const page = req.params.page || "index.html"; if (!/^[a-z0-9-]+\.html$/.test(page)) return next(); res.sendFile(page, { root: cfg.serveSiteDir, dotfiles: "deny" }, (e) => e && next()); });
+    // A wrong address gets the website's own "page not found" page.
+    app.use((req, res, next) => { if (!["GET", "HEAD"].includes(req.method) || /^\/(api|admin|portal|uploads|health)(\/|$)/.test(req.path) || !req.accepts("html")) return next(); res.status(404).sendFile("404.html", { root: cfg.serveSiteDir }, (e) => e && next()); });
   }
 
   app.use("/api", (req, res) => res.status(404).json({ error: "Not found", code: "not_found" }));
