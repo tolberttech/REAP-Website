@@ -194,3 +194,26 @@ test("one address for website and portal: only public files are served, however 
     for (const u of ["/store/data/store.db", "/%73tore/data/store.db", "//store/data/store.db", "/assets/%2e%2e/store/data/store.db", "/assets/..%2fstore/data/store.db", "/README.md", "/.env", "/%2eenv", "/docs/x.html", "/..%2fetc%2fpasswd"]) { const r = await fetch(x.base + u); assert.ok(!(await r.text()).includes("SECRET"), u); assert.ok(r.status >= 400, `${u} ${r.status}`); }
   } finally { await x.stop(); fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+test("review fixes: totals after payment, stand-in approvals, archived links, counts and removed participants", async () => {
+  const O = (await P.sales.post("/products", { name: "Fix crop", category: "crops", unit: "kg", price: 2, currency: "USD", availability: "available", visible: true })).data.product;
+  const ref = ok(await P.sales.post("/orders", { customer_name: "Fix Buyer", phone: "0770555444", delivery_method: "pickup", items: [{ product_id: O.id, quantity: 10 }] }), 201).order.ref;
+  refused(await P.finance.post(`/orders/${ref}/payment/confirm`), 400, /Confirm the order/); ok(await P.sales.post(`/orders/${ref}/status`, { status: "confirmed" })); ok(await P.finance.post(`/orders/${ref}/payments`, { amount: 5, currency: "USD", method: "cash" }));
+  refused(await P.sales.post(`/orders/${ref}/total`, { amount: 1, currency: "USD" }), 409, /already been recorded/);
+
+  const site = await add(P.farm_manager, "sites", { name: "Fix site" }), field = await add(P.farm_manager, "fields", { name: "Fix field", site_id: site.id }), crop = await add(P.farm_manager, "crop_cycles", { crop: "Fix okra", field_id: field.id });
+  const own = await add(P.farm_manager, "harvests", { cycle_id: crop.id, qty: 5, unit: "kg" }), worker = await add(P.field, "harvests", { cycle_id: crop.id, qty: 5, unit: "kg" });
+  const waiting = (await P.ed.get("/approvals")).data.approvals.filter((a) => a.collection === "harvests").map((a) => a.id); assert.ok(waiting.includes(own.id) && !waiting.includes(worker.id));
+  refused(await P.farm_manager.post(`/r/harvests/${own.id}/do/approve`), 403); refused(await P.ed.post(`/r/harvests/${worker.id}/do/approve`), 403); await step(P.ed, "harvests", own.id, "approve");
+  const hr = await signIn("fixhr@test.org", ok(await P.admin.post("/admin/users", { name: "Fix HR", email: "fixhr@test.org", role: "hr" }), 201).temporary_password);
+  const leave = await add(P.ed, "leave_requests", { kind: "annual", from_date: "2027-05-01", to_date: "2027-05-03" }), other = await add(P.store, "leave_requests", { kind: "annual", from_date: "2027-05-01", to_date: "2027-05-03" });
+  refused(await P.ed.post(`/r/leave_requests/${leave.id}/do/approve`), 403); refused(await hr.post(`/r/leave_requests/${other.id}/do/approve`), 403); await step(hr, "leave_requests", leave.id, "approve");
+
+  ok(await P.farm_manager.post(`/r/sites/${site.id}/archive`, { on: true })); ok(await P.farm_manager.patch(`/r/fields/${field.id}`, { name: "Fix field 2", site_id: site.id })); refused(await P.farm_manager.post("/r/fields", { name: "x", site_id: site.id }), 400);
+  const herd = await add(P.farm_manager, "animal_groups", { name: "Fix herd", species: "goat", opening_count: 1 }), born = await add(P.farm_manager, "livestock_events", { group_id: herd.id, kind: "birth", count: 3 }); await add(P.farm_manager, "livestock_events", { group_id: herd.id, kind: "death", count: 4 });
+  refused(await P.farm_manager.post(`/r/livestock_events/${born.id}/archive`, { on: true }), 409, /fewer than zero/); refused(await P.farm_manager.patch(`/r/livestock_events/${born.id}`, { count: 1 }), 409); refused(await P.farm_manager.patch(`/r/animal_groups/${herd.id}`, { opening_count: 0 }), 409);
+
+  const prj = await add(P.programme, "projects", { name: "Fix project" }), b = await add(P.programme, "beneficiaries", { project_id: prj.id, name: "Zelda Fix", sex: "female", age_band: "18-24", consent: "given" });
+  await step(P.programme, "beneficiaries", b.id, "exit", { note: "Zelda moved away" }); await step(P.programme, "beneficiaries", b.id, "anonymise", { note: "Asked to be removed" });
+  assert.ok(!JSON.stringify((await P.programme.get(`/r/beneficiaries/${b.id}`)).data).includes("Zelda")); assert.equal(s.db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE detail LIKE '%Zelda%'").get().n, 0);
+});

@@ -164,6 +164,7 @@ export function setAgreedTotal(db, ref, totals, { actor = "admin" } = {}) {
   if (!Object.keys(clean).length) throw new UserError("Enter a total amount.");
   const o = row(db, ref);
   if (["delivered", "cancelled"].includes(o.status)) throw new UserError("This order is closed.");
+  if (["paid", "refund_due", "refunded"].includes(o.payment_status) || db.prepare("SELECT 1 FROM order_payments WHERE order_id = ? LIMIT 1").get(o.id)) throw new UserError("Money has already been recorded for this order, so its total can't change.", 409, "paid");
   db.prepare("UPDATE orders SET totals_json = ?, needs_quote = 0, updated_at = ? WHERE id = ?").run(JSON.stringify(clean), now(), o.id);
   event(db, o.id, actor, "total_set", JSON.stringify(clean));
   audit(db, actor, "set_total", "order", o.ref, clean);

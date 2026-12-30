@@ -74,7 +74,7 @@ async function flush() {
   try {
     for (const e of outbox()) {
       if (e.error) continue;
-      try { await POST(e.url, e.body); } catch (x) { if (x instanceof NetError || [401, 429].includes(x.status) || x.status >= 500) break; store.set(boxKey(), outbox().map((y) => (y.id === e.id ? { ...y, error: x.message } : y))); continue; }
+      try { await POST(e.url, e.body); } catch (x) { if (x.code === "conflict" && e.url.endsWith("/do/finish")) { /* it had already arrived */ } else { if (x instanceof NetError || [401, 429].includes(x.status) || x.status >= 500) break; store.set(boxKey(), outbox().map((y) => (y.id === e.id ? { ...y, error: x.message } : y))); continue; } }
       store.set(boxKey(), outbox().filter((y) => y.id !== e.id)); sent++;
     }
   } finally { sending = false; netBadge(); }
