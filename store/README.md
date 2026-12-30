@@ -1,6 +1,25 @@
-# REAP Store
+# REAP platform server
 
 The backend for the REAP website: a product and order database, a private **admin panel**, and two **chat assistants** (one for the owner, one for customers). The website keeps working on its own if this server is switched off.
+
+## Staff portal (`/portal/`)
+
+One sign-in for all staff, with 11 roles that each see only their own area: farm, inventory and purchasing, sales, NGO programmes, finance, HR, website content, approvals, dashboards and reports.
+
+- **Who sees what** is defined in `src/portal/roles.js` and `src/portal/collections.js`, and enforced on the server. The test suite checks every role against every kind of record.
+- **Money and stock** entries can't be edited or deleted, only reversed. Nobody can approve their own entry. USD and LRD are never added together. Farm and donor money stay apart.
+- **Participants' personal details** are visible only to the programme and M&E officers of that project, never appear in exports, and can be removed permanently.
+- **Offline:** field forms are kept on the phone and sent later. Sending twice never makes two records.
+- **Sign-in:** personal accounts, optional phone codes (required for administrator, director and finance), lock-out after wrong tries, 12-hour sessions (14 days for field workers, so offline forms keep working), activity log.
+- **Backups:** daily, encrypted with `BACKUP_KEY`, checked after writing. Restore with `npm run restore`.
+- **Practice copy:** `npm run demo`. Invented records in their own folder.
+- **Adding a field** to a record: add one line in `src/portal/collections.js` and restart. The form, list, export and import follow.
+
+Not included, as the plan puts them after the first version: automatic online payments, an app-store app, AI predictions and full accounting.
+
+Hosting and daily care: [going-live.md](../docs/going-live.md) and [operations.md](../docs/operations.md).
+
+The rest of this page is about the store, orders and chat assistants.
 
 ## What you get
 
@@ -42,7 +61,7 @@ cp .env.example .env      # then edit .env: set ADMIN_PASSWORD and SESSION_SECRE
 npm start
 ```
 
-Open http://localhost:8080/admin and sign in. To preview the whole website with the store connected, add `SERVE_SITE_DIR=..` to `.env`, then open http://localhost:8080 and set `api: "http://localhost:8080"` in `assets/js/store-config.js` (do not commit that change).
+Open http://localhost:8080/admin and sign in. To preview the whole website with the store connected, add `SERVE_SITE_DIR=..` to `.env` and open http://localhost:8080. It connects by itself.
 
 Run the automated tests with `npm test`.
 

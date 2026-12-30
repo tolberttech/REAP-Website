@@ -1,0 +1,21 @@
+# One-click hosting on render.com (New > Blueprint). See docs/going-live.md.
+services:
+  - type: web
+    name: reap-portal
+    runtime: node
+    rootDir: store
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    plan: starter
+    healthCheckPath: /api/health
+    disk: { name: data, mountPath: /data, sizeGB: 5 }
+    envVars:
+      - { key: NODE_VERSION, value: "22" }
+      - { key: NODE_ENV, value: production }
+      - { key: DATA_DIR, value: /data }
+      - { key: ALLOWED_ORIGINS, value: "https://www.reapwestafrica.org,https://reapwestafrica.org" }
+      - { key: TRUST_PROXY, value: "1" }
+      - { key: SESSION_SECRET, generateValue: true }
+      - { key: ADMIN_PASSWORD, sync: false }
+      - { key: PORTAL_ADMIN_EMAIL, sync: false }
+      - { key: BACKUP_KEY, sync: false }

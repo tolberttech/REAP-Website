@@ -1,0 +1,18 @@
+# The REAP platform on one small server, with automatic HTTPS. See docs/going-live.md.
+#   cp store/.env.example store/.env   (then fill it in)
+#   PORTAL_DOMAIN=portal.reapwestafrica.org docker compose up -d --build
+services:
+  portal:
+    build: ./store
+    env_file: ./store/.env
+    environment: { DATA_DIR: /data, BACKUP_DIR: /backups, TRUST_PROXY: "1", PORT: "8080" }
+    volumes: ["data:/data", "backups:/backups"]
+    restart: unless-stopped
+  web:
+    image: caddy:2
+    command: caddy reverse-proxy --from ${PORTAL_DOMAIN:?set PORTAL_DOMAIN} --to portal:8080
+    ports: ["80:80", "443:443"]
+    volumes: ["caddy:/data"]
+    depends_on: [portal]
+    restart: unless-stopped
+volumes: { data: {}, backups: {}, caddy: {} }

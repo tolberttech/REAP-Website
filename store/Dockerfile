@@ -5,6 +5,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY . .
 ENV NODE_ENV=production PORT=8080 DATA_DIR=/data TRUST_PROXY=1
+RUN mkdir -p /data /backups && chown node:node /data /backups
 VOLUME /data
 EXPOSE 8080
 USER node

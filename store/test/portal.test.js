@@ -184,3 +184,13 @@ test("editing: two people can't silently overwrite each other; history shows who
 test("accounts: the last administrator is protected, and switching someone off ends their session", async () => {
   const me = P.admin.me.user.id; refused(await P.admin.patch(`/admin/users/${me}`, { role: "sales" }), 400); refused(await P.admin.patch(`/admin/users/${me}`, { active: false }), 400); ok(await P.field2.get("/session")); ok(await P.admin.patch(`/admin/users/${P.field2.id}`, { active: false })); refused(await P.field2.get("/session"), 401); refused(await client().post("/login", { email: "field2@test.org", password: PW }), 401); const r = ok(await P.admin.post(`/admin/users/${P.hr.id}/reset`)); assert.ok(r.temporary_password); refused(await P.hr.get("/session"), 401); assert.ok(!/password_hash|totp_secret/.test(JSON.stringify(ok(await P.admin.get("/admin/users")))));
 });
+
+test("one address for website and portal: only public files are served, however the address is written", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "reap-site-")); for (const [f, t] of [["index.html", "home"], ["contact.html", "contact"], ["assets/a.js", "js"], ["blog/b.html", "blog"], ["store/data/store.db", "SECRET"], ["README.md", "SECRET"], [".env", "SECRET"], ["docs/x.html", "SECRET"]]) { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), t); }
+  const x = await startServer({ SERVE_SITE_DIR: root, AUTO_BACKUP: "0" });
+  try {
+    for (const [u, t] of [["/", "home"], ["/contact.html", "contact"], ["/assets/a.js", "js"], ["/blog/b.html", "blog"]]) assert.equal(await (await fetch(x.base + u)).text(), t);
+    assert.match(await (await fetch(`${x.base}/assets/js/store-config.js`)).text(), /location\.origin/);
+    for (const u of ["/store/data/store.db", "/%73tore/data/store.db", "//store/data/store.db", "/assets/%2e%2e/store/data/store.db", "/assets/..%2fstore/data/store.db", "/README.md", "/.env", "/%2eenv", "/docs/x.html", "/..%2fetc%2fpasswd"]) { const r = await fetch(x.base + u); assert.ok(!(await r.text()).includes("SECRET"), u); assert.ok(r.status >= 400, `${u} ${r.status}`); }
+  } finally { await x.stop(); fs.rmSync(root, { recursive: true, force: true }); }
+});

@@ -78,3 +78,8 @@ dialog { border: 0; border-radius: 14px; padding: 0; width: min(760px, calc(100v
 .task a { text-decoration: none; color: inherit; } .task a b { text-decoration: underline; text-decoration-color: #9dc0a8; }
 @media (max-width: 860px) { .task { flex-wrap: wrap; } .task .grow { flex: 1 0 100%; } }
 .card .tablewrap th, .card .tablewrap td { padding-left: 8px; padding-right: 8px; } .card .tablewrap table { font-size: .9rem; }
+.report > .row { margin-bottom: 16px; }
+.guide { max-width: 860px; margin: 0 auto; background: #fff; min-height: 100vh; } .guide h1 { margin-bottom: 12px; } .guide h2 { margin: 34px 0 10px; scroll-margin-top: 16px; } .guide li { margin-bottom: 6px; }
+.guide img { display: block; margin: 0 0 16px; border: 1px solid var(--line); border-radius: 10px; height: auto; max-width: 100%; } .guide img.phone { width: 230px; display: inline-block; margin-right: 14px; vertical-align: top; } .guide img.wide { width: 100%; }
+.paper { overflow-x: auto; margin-bottom: 40px; } .paper table { min-width: 640px; } .paper th, .paper td { border: 1px solid #8a948d; white-space: normal; } .paper td { height: 38px; }
+@media print { .paper { break-after: page; overflow: visible; margin: 0; } .paper table { min-width: 0; } .guide h2 { margin-top: 0; } }

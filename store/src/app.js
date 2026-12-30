@@ -298,8 +298,12 @@ export async function createApp(cfg) {
 
   /* ------------------------------ optional: also serve the website (previews) ------------------------------ */
   if (cfg.serveSiteDir) {
-    const blocked = /^\/(store|docs|\.git|node_modules)(\/|$)/i;
-    app.use((req, res, next) => (blocked.test(req.path) ? res.status(404).end() : next()), express.static(cfg.serveSiteDir, { dotfiles: "deny" }));
+    // Website and server on one address: the pages connect to this server without editing store-config.js.
+    app.get("/assets/js/store-config.js", (req, res) => res.type("js").set("Cache-Control", "no-cache").send("window.REAP_STORE = { api: location.origin };\n"));
+    // Only the public parts of the folder are ever served; everything else (this server's code and records included) is not reachable.
+    const dir = (d) => express.static(path.join(cfg.serveSiteDir, d), { dotfiles: "deny" });
+    app.use("/assets", dir("assets")); app.use("/blog", dir("blog"));
+    app.get(["/", "/:page"], (req, res, next) => { const page = req.params.page || "index.html"; if (!/^[a-z0-9-]+\.html$/.test(page)) return next(); res.sendFile(page, { root: cfg.serveSiteDir, dotfiles: "deny" }, (e) => e && next()); });
   }
 
   app.use("/api", (req, res) => res.status(404).json({ error: "Not found", code: "not_found" }));
