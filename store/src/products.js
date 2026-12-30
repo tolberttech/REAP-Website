@@ -1,5 +1,6 @@
 import { now, audit, tx } from "./db.js";
 import { UserError, notFound } from "./errors.js";
+import { recordManualCount } from "./portal/stock.js";
 import { UPLOAD_PATH_RE, uploadExists, deleteUpload } from "./images.js";
 
 export const AVAILABILITY = ["available", "seasonal", "preorder", "coming_soon", "out_of_stock"];
@@ -109,7 +110,7 @@ export function updateProduct(db, dataDir, id, input, actor = "admin") {
   const vals = Object.values(v);
   if (v.name && v.name !== before.name) { sets.push("slug = ?"); vals.push(uniqueSlug(db, v.name, before.id)); }
   sets.push("updated_at = ?"); vals.push(now());
-  db.prepare(`UPDATE products SET ${sets.join(", ")} WHERE id = ?`).run(...vals, before.id);
+  tx(db, () => { db.prepare(`UPDATE products SET ${sets.join(", ")} WHERE id = ?`).run(...vals, before.id); if (v.stock_qty !== undefined && v.stock_qty !== before.stock_qty) recordManualCount(db, before.id, v.stock_qty); });
   if (v.image !== undefined && before.image && before.image !== v.image) deleteUpload(dataDir, before.image);
   const after = getProduct(db, id);
   const diff = {}; for (const k of Object.keys(v)) if (before[k] !== after[k]) diff[k] = [before[k], after[k]];

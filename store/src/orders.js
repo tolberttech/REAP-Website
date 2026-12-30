@@ -3,6 +3,9 @@ import { UserError, notFound } from "./errors.js";
 import { normalizePhone, safeEqual } from "./security.js";
 import { ORDERABLE, adjustStock } from "./products.js";
 import { getSettings } from "./settings.js";
+import { notify, nextCode } from "./portal/db.js";
+import { recordSale } from "./portal/stock.js";
+import { orderBalance, settleOrder, refundOrder } from "./portal/money.js";
 
 export const STATUSES = ["received", "confirmed", "preparing", "ready", "dispatched", "delivered", "cancelled"];
 export const PAYMENT_STATUSES = ["unpaid", "awaiting_payment", "pending_confirmation", "pay_on_delivery", "paid", "refund_due", "refunded"];
@@ -104,6 +107,8 @@ export function createOrder(db, input, { source = "website", conversationId = nu
       clean(input.call_time, 60, "Best time to call"), clean(input.notes, 1000, "Notes"), JSON.stringify(items), JSON.stringify(totals), needsQuote ? 1 : 0, source, conversationId, t, t);
     event(db, Number(res.lastInsertRowid), actor, "created", `Order placed via ${source}`);
     audit(db, actor, "create", "order", ref, { source, items: items.length });
+    if (!db.prepare("SELECT 1 FROM p_customers WHERE replace(replace(replace(replace(replace(phone,' ',''),'-',''),'+',''),'(',''),')','') = ?").get(phoneNorm)) db.prepare("INSERT INTO p_customers (code, name, phone, email, address, created_at, updated_at, notes) VALUES (?,?,?,?,?,?,?,?)").run(nextCode(db, "CUS"), name, phone, email, address, t, t, `Added from order ${ref}`);
+    if (["website", "chat"].includes(source)) notify(db, { roles: ["sales"], text: `New order ${ref} from ${name}`, link: `orders/${ref}` });
     return getOrder(db, ref);
   });
 }
@@ -111,12 +116,13 @@ export function createOrder(db, input, { source = "website", conversationId = nu
 function reserveStock(db, o) {
   for (const it of JSON.parse(o.items_json)) {
     if (!adjustStock(db, it.product_id, -it.quantity)) throw new UserError(`Not enough stock of ${it.name} to confirm this order. Update the stock first.`, 409, "stock");
+    recordSale(db, it.product_id, it.quantity, o.ref);
   }
   db.prepare("UPDATE orders SET stock_reserved = 1 WHERE id = ?").run(o.id);
 }
 function releaseStock(db, o) {
   if (!o.stock_reserved) return;
-  for (const it of JSON.parse(o.items_json)) adjustStock(db, it.product_id, it.quantity);
+  for (const it of JSON.parse(o.items_json)) { adjustStock(db, it.product_id, it.quantity); recordSale(db, it.product_id, it.quantity, o.ref, true); }
   db.prepare("UPDATE orders SET stock_reserved = 0 WHERE id = ?").run(o.id);
 }
 
@@ -139,7 +145,7 @@ export function setStatus(db, ref, to, { actor = "admin", note = "" } = {}) {
     db.prepare("UPDATE orders SET status = ?, updated_at = ?, confirmed_at = COALESCE(confirmed_at, CASE WHEN ? = 'confirmed' THEN ? END) WHERE id = ?").run(to, t, to, t, o.id);
     if (to === "cancelled") {
       releaseStock(db, o);
-      if (o.payment_status === "paid") db.prepare("UPDATE orders SET payment_status = 'refund_due' WHERE id = ?").run(o.id);
+      if (o.payment_status === "paid" || Object.values(orderBalance(db, o).paid).some((v) => v > 0)) db.prepare("UPDATE orders SET payment_status = 'refund_due' WHERE id = ?").run(o.id);
     }
     event(db, o.id, actor, `status:${to}`, note);
     audit(db, actor, "status", "order", o.ref, { from: o.status, to, note });
@@ -228,6 +234,7 @@ export function confirmPayment(db, ref, { amount, note = "" } = {}, { actor = "a
     if (amount !== undefined && amount !== null && amount !== "") { amt = Number(amount); if (!Number.isFinite(amt) || amt <= 0) throw new UserError("That amount doesn't look right."); amt = money(amt); }
     const t = now();
     db.prepare("UPDATE orders SET payment_status = 'paid', payment_amount = ?, payment_note = ?, paid_at = ?, updated_at = ? WHERE id = ?").run(amt, clean(note, 300, "Note"), t, t, o.id);
+    settleOrder(db, o, actor, amount === undefined || amount === null || amount === "" ? null : amt);
     event(db, o.id, actor, "payment_confirmed", note);
     audit(db, actor, "payment_confirmed", "order", o.ref, { amount: amt });
     return getOrder(db, o.ref);
@@ -244,11 +251,14 @@ export function rejectPayment(db, ref, reason, { actor = "admin" } = {}) {
   });
 }
 export function markRefunded(db, ref, { actor = "admin" } = {}) {
+  return tx(db, () => {
   const o = row(db, ref);
   if (o.payment_status !== "refund_due") throw new UserError("No refund is due on this order.");
   db.prepare("UPDATE orders SET payment_status = 'refunded', updated_at = ? WHERE id = ?").run(now(), o.id);
+  refundOrder(db, o, actor);
   event(db, o.id, actor, "refunded", ""); audit(db, actor, "refunded", "order", o.ref, {});
   return getOrder(db, o.ref);
+  });
 }
 
 /* ------------------------------ lists & reports ------------------------------ */

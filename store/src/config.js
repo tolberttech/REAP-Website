@@ -14,6 +14,11 @@ export function loadConfig(env = process.env) {
     production,
     port: int(env.PORT, 8080),
     dataDir: path.resolve(env.DATA_DIR || path.join(here, "..", "data")),
+    portalAdminEmail: (env.PORTAL_ADMIN_EMAIL || "admin@reapwestafrica.org").trim().toLowerCase(),
+    storeAdmin: env.STORE_ADMIN !== "0", // the single-password store panel at /admin
+    backupKey: env.BACKUP_KEY || "",
+    backupDir: env.BACKUP_DIR ? path.resolve(env.BACKUP_DIR) : "",
+    autoBackup: env.AUTO_BACKUP !== "0",
     adminPassword: env.ADMIN_PASSWORD || "",
     sessionSecret: env.SESSION_SECRET || "",
     allowedOrigins: list(env.ALLOWED_ORIGINS || "http://localhost:8000,http://127.0.0.1:8000"),

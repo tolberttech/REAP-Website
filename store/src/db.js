@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
 import path from "node:path";
+import { initPortalTables } from "./portal/db.js";
 
 const SCHEMA = `
 PRAGMA journal_mode = WAL;
@@ -105,6 +106,7 @@ export function openDb(dataDir) {
   fs.mkdirSync(path.join(dataDir, "uploads"), { recursive: true });
   const db = new DatabaseSync(path.join(dataDir, "store.db"));
   db.exec(SCHEMA);
+  initPortalTables(db);
   return db;
 }
 
