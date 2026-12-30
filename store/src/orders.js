@@ -5,6 +5,7 @@ import { ORDERABLE, adjustStock } from "./products.js";
 import { getSettings } from "./settings.js";
 import { notify, nextCode } from "./portal/db.js";
 import { recordSale } from "./portal/stock.js";
+import { orderMail } from "./mail.js";
 import { orderBalance, settleOrder, refundOrder } from "./portal/money.js";
 
 export const STATUSES = ["received", "confirmed", "preparing", "ready", "dispatched", "delivered", "cancelled"];
@@ -109,6 +110,7 @@ export function createOrder(db, input, { source = "website", conversationId = nu
     audit(db, actor, "create", "order", ref, { source, items: items.length });
     if (!db.prepare("SELECT 1 FROM p_customers WHERE replace(replace(replace(replace(replace(phone,' ',''),'-',''),'+',''),'(',''),')','') = ?").get(phoneNorm)) db.prepare("INSERT INTO p_customers (code, name, phone, email, address, created_at, updated_at, notes) VALUES (?,?,?,?,?,?,?,?)").run(nextCode(db, "CUS"), name, phone, email, address, t, t, `Added from order ${ref}`);
     if (["website", "chat"].includes(source)) notify(db, { roles: ["sales"], text: `New order ${ref} from ${name}`, link: `orders/${ref}` });
+    if (["website", "chat"].includes(source)) orderMail(db, row(db, ref), "received");
     return getOrder(db, ref);
   });
 }
@@ -147,6 +149,7 @@ export function setStatus(db, ref, to, { actor = "admin", note = "" } = {}) {
       releaseStock(db, o);
       if (o.payment_status === "paid" || Object.values(orderBalance(db, o).paid).some((v) => v > 0)) db.prepare("UPDATE orders SET payment_status = 'refund_due' WHERE id = ?").run(o.id);
     }
+    orderMail(db, row(db, ref), to);
     event(db, o.id, actor, `status:${to}`, note);
     audit(db, actor, "status", "order", o.ref, { from: o.status, to, note });
     return getOrder(db, o.ref);
@@ -236,6 +239,7 @@ export function confirmPayment(db, ref, { amount, note = "" } = {}, { actor = "a
     const t = now();
     db.prepare("UPDATE orders SET payment_status = 'paid', payment_amount = ?, payment_note = ?, paid_at = ?, updated_at = ? WHERE id = ?").run(amt, clean(note, 300, "Note"), t, t, o.id);
     settleOrder(db, o, actor, amount === undefined || amount === null || amount === "" ? null : amt);
+    orderMail(db, row(db, ref), "paid");
     event(db, o.id, actor, "payment_confirmed", note);
     audit(db, actor, "payment_confirmed", "order", o.ref, { amount: amt });
     return getOrder(db, o.ref);

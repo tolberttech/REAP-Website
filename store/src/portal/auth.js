@@ -87,7 +87,7 @@ export function finishMfa(db, limiter, ctx, code) {
 
 /* ---------- people ---------- */
 const tempPassword = () => { const a = "abcdefghjkmnpqrstuvwxyz23456789"; return Array.from({ length: 3 }, () => Array.from({ length: 4 }, () => a[crypto.randomInt(a.length)]).join("")).join("-"); };
-export const publicUser = (u) => ({ id: u.id, name: u.name, email: u.email, phone: u.phone, role: u.role, role_label: ROLES[u.role]?.label, active: !!u.active, mfa: !!u.totp_enabled, must_change: !!u.must_change, last_login_at: u.last_login_at, created_at: u.created_at });
+export const publicUser = (u) => ({ id: u.id, name: u.name, email: u.email, phone: u.phone, role: u.role, role_label: ROLES[u.role]?.label, active: !!u.active, mfa: !!u.totp_enabled, must_change: !!u.must_change, email_notices: !!u.email_notices, last_login_at: u.last_login_at, created_at: u.created_at });
 export const listUsers = (db) => db.prepare("SELECT * FROM users ORDER BY active DESC, name").all().map(publicUser);
 function cleanUser(input, partial) {
   const v = {}, s = (k, label, max, req) => { if (input[k] === undefined && partial) return; const x = String(input[k] ?? "").trim(); if (req && !x) throw new UserError(`${label} is required.`); if (x.length > max) throw new UserError(`${label} is too long.`); v[k] = x; };

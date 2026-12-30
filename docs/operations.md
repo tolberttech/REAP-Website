@@ -41,4 +41,5 @@ Start the server with `DATA_DIR` set to that folder. The restore refuses a wrong
 **A secret was exposed** (in a chat, an email or a public file)
 - `SESSION_SECRET`: replace it and restart.
 - `BACKUP_KEY`: replace it and make a new backup. Older backups still open with the old key only.
+- `SMTP_PASS`: change the password at the email provider, then on the host.
 - `GRANDPA_API_KEY`: cancel it with Grandpa AI and make a new one.

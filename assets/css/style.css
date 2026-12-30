@@ -341,7 +341,7 @@ p:last-child { margin-bottom: 0; }
 .cal-day:nth-child(7n+8) { border-left: 1px solid var(--line); }
 .cal-grid .cal-day.first-row { border-top: 1px solid var(--line); }
 .cal-day.weekend { background: #ececec; }
-.cal-day.other { color: #b4b4b4; }
+.cal-day.other { color: #6b6b6b; }
 .cal-day.today { background: #e3d7cb; }
 .cal-empty { text-align: center; margin-top: 20px; color: var(--muted); font-size: 16px; }
 
@@ -905,3 +905,5 @@ a.chat-chip { text-decoration: none; color: inherit; display: inline-block; }
 .track-steps .is-done { color: var(--ink); } .track-steps .is-done::before, .track-steps .is-now::before { background: var(--green-dark); border-color: var(--green-dark); } .track-steps .is-now { color: var(--ink); font-weight: 600; }
 .track-items { margin: 0 0 14px; padding-left: 1.2em; } .track-pay { border-top: 1px solid #e2e2e2; padding: 14px 0; } .track-pay summary { cursor: pointer; font-weight: 600; } .track-pay .btn-sm { margin-top: 12px; }
 @media (max-width: 640px) { .event-list li { grid-template-columns: 1fr; gap: 2px; } .cal-event { padding: 0; height: 8px; font-size: 0; margin-top: 4px; } }
+.partner-list { list-style: none; margin: 18px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.partner-list li { background: #fff; padding: 14px 16px; overflow-wrap: anywhere; } .partner-list b { display: block; } .partner-list span { font-size: 14px; color: var(--muted); }

@@ -42,6 +42,15 @@ window.REAP_STORE = { api: "https://portal.reapwestafrica.org" };
 
 The website then shows **Staff Login**, live products, order tracking, news and events. While this is empty the website works on its own and shows none of these.
 
+### Email (optional)
+
+Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM` on the host; your email provider gives you the values. Then press **Settings > Email > Send me a test** in the portal.
+
+- Customers who gave an email address hear when their order is received, confirmed, ready or on the way, cancelled, and paid.
+- Staff get a short "you have unread notices" email, at most every four hours. It never says what the notices are about. Each person can switch it off under *My account*.
+
+Without these settings everything else works the same.
+
 ## 5. First day
 
 1. Sign in at `https://portal.reapwestafrica.org`, choose a new password and set up the phone code.
