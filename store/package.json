@@ -1,7 +1,7 @@
 {
   "name": "reap-store",
-  "version": "1.0.0",
-  "description": "REAP Store: product and order backend, admin panel and chat assistants for the REAP website.",
+  "version": "2.0.0",
+  "description": "REAP platform server: staff portal, products, orders, admin panel and chat assistants.",
   "private": true,
   "type": "module",
   "engines": {
@@ -11,11 +11,15 @@
     "start": "node --disable-warning=ExperimentalWarning src/server.js",
     "dev": "node --disable-warning=ExperimentalWarning --watch src/server.js",
     "reset-password": "node --disable-warning=ExperimentalWarning src/reset-password.js",
-    "test": "node --disable-warning=ExperimentalWarning --test \"test/*.test.js\""
+    "test": "node --disable-warning=ExperimentalWarning --test \"test/*.test.js\"",
+    "restore": "node --disable-warning=ExperimentalWarning src/restore.js",
+    "demo": "node --disable-warning=ExperimentalWarning demo/run.js"
   },
   "dependencies": {
+    "compression": "^1.8.2",
     "express": "^5.3.0",
     "multer": "^2.5.0",
+    "qrcode": "^1.5.4",
     "sharp": "^0.35.6"
   }
 }

@@ -853,3 +853,53 @@ a.chat-chip { text-decoration: none; color: inherit; display: inline-block; }
 .chat-mic:disabled { opacity: .6; cursor: progress; }
 @keyframes chat-pulse { 50% { box-shadow: 0 0 0 6px rgba(217,48,37,.25); } }
 @media (prefers-reduced-motion: reduce) { .chat-mic.is-rec { animation: none; } }
+
+/* =====================================================================
+   Header fit on common laptop widths, and the Staff Login button
+   ===================================================================== */
+@media (min-width: 1001px) and (max-width: 1500px) {
+  .nav-list { gap: 4px 15px; }
+  .nav-list > li > a, .nav-list > li > button { font-size: 17px; }
+  .header-inner { column-gap: 14px; }
+  .logo img { width: 285px; }
+  .site-search { margin-right: 0; }
+}
+@media (min-width: 1001px) and (max-width: 1240px) {
+  .nav-list { gap: 4px 11px; }
+  .nav-list > li > a, .nav-list > li > button { font-size: 15px; }
+  .logo img { width: 220px; }
+}
+.header-actions { grid-area: donate; display: flex; gap: 10px; margin-left: 12px; }
+.header-actions .btn { width: auto; margin: 0; padding-left: 18px; padding-right: 18px; white-space: nowrap; }
+.btn.header-staff { background: #fff; color: #0b7a2b; box-shadow: inset 0 0 0 1.5px var(--green-dark); }
+.btn.header-staff:hover, .btn.header-staff:focus-visible { background: #e8f8ec; color: #0b7a2b; }
+@media (min-width: 1001px) and (max-width: 1240px) {
+  .has-staff .logo img { width: 170px; }
+  .has-staff .header-actions { gap: 6px; margin-left: 0; }
+  .has-staff .header-actions .btn { font-size: 14px; padding-left: 11px; padding-right: 11px; }
+  .has-staff .header-inner { column-gap: 10px; }
+}
+@media (max-width: 1000px) {
+  .header-actions { display: none; margin: 12px 0 0; grid-column: 1 / -1; grid-row: 3; }
+  .site-header.menu-open .header-actions { display: flex; }
+  .site-header.menu-open .header-actions .btn { display: flex; flex: 1; margin: 0; }
+}
+
+/* Live content */
+.site-notice { background: #14321d; color: #fff; text-align: center; padding: 10px 20px; font-size: 15px; white-space: pre-line; }
+.site-footer a { color: inherit; }
+.post-tile__kind { position: absolute; z-index: 1; left: 30px; top: 26px; font-size: 14px; font-weight: 600; }
+.cal-event { display: block; margin-top: 6px; padding: 4px 6px; background: #0b7a2b; color: #fff; font-size: 12px; line-height: 1.3; text-decoration: none; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.cal-day { min-width: 0; overflow: hidden; }
+.event-list { list-style: none; margin: 28px 0 0; padding: 0; }
+.event-list li { display: grid; grid-template-columns: 190px 1fr; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--line); font-size: 17px; }
+.event-list a { color: var(--ink); font-weight: 600; } .event-list span { display: block; font-size: 15px; color: var(--muted); }
+.story-when { font-weight: 600; } .story-photo { display: block; width: 100%; height: auto; margin: 0 0 28px; }
+.contact-details { margin-top: 48px; }
+.track { max-width: 760px; padding-top: 34px; } .track-go { margin-top: 18px; }
+.track-steps { list-style: none; margin: 0 0 20px; padding: 0; } .track-steps li { position: relative; padding: 0 0 18px 34px; color: var(--muted); }
+.track-steps li::before { content: ""; position: absolute; left: 3px; top: 5px; width: 14px; height: 14px; border-radius: 50%; border: 2px solid #b8b8b8; background: #fff; box-sizing: border-box; z-index: 1; }
+.track-steps li:not(:last-child)::after { content: ""; position: absolute; left: 9px; top: 12px; bottom: -6px; width: 2px; background: #d5d5d5; }
+.track-steps .is-done { color: var(--ink); } .track-steps .is-done::before, .track-steps .is-now::before { background: var(--green-dark); border-color: var(--green-dark); } .track-steps .is-now { color: var(--ink); font-weight: 600; }
+.track-items { margin: 0 0 14px; padding-left: 1.2em; } .track-pay { border-top: 1px solid #e2e2e2; padding: 14px 0; } .track-pay summary { cursor: pointer; font-weight: 600; } .track-pay .btn-sm { margin-top: 12px; }
+@media (max-width: 640px) { .event-list li { grid-template-columns: 1fr; gap: 2px; } .cal-event { padding: 0; height: 8px; font-size: 0; margin-top: 4px; } }

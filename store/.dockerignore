@@ -3,3 +3,5 @@ data
 .env
 test
 *.log
+demo-data
+demo

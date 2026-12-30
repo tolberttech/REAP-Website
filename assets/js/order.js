@@ -184,7 +184,7 @@
     var totals = Object.keys(order.totals || {}).map(function (c) { return c + " " + Number(order.totals[c]).toFixed(2); }).join(" + ");
     var p1 = document.createElement("p");
     p1.textContent = (totals ? "Estimated total: " + totals + (order.needs_quote ? " plus items priced on confirmation. " : ". ") : (order.needs_quote ? "The price will be confirmed by REAP. " : "")) +
-      "REAP will confirm availability, price and delivery with you first. Payment details are shared after that. Keep this reference: with the phone number you used, you can check your order in the chat assistant.";
+      "REAP will confirm availability, price and delivery with you first. Payment details are shared after that. Keep this reference: with the phone number you used, you can check your order any time.";
     box.appendChild(p1);
     var number = String(whatsapp || CONFIG.whatsappNumber || "").replace(/\D/g, "");
     if (number) {
@@ -192,6 +192,7 @@
       wa.href = "https://wa.me/" + number + "?text=" + encodeURIComponent("Hello REAP, I just placed order " + order.ref + (customerName ? " (" + customerName + ")" : "") + " on the website.");
       wa.textContent = "Message REAP on WhatsApp"; box.appendChild(wa);
     }
+    var tr = document.createElement("a"); tr.className = "btn btn--light"; tr.href = "track-order.html?ref=" + encodeURIComponent(order.ref); tr.textContent = "Track this order"; box.appendChild(tr);
     var back = document.createElement("a"); back.className = "btn btn--light"; back.href = "farm-products.html"; back.textContent = "Back to products"; box.appendChild(back);
     form.hidden = true; app.parentNode.insertBefore(box, app); box.scrollIntoView({ behavior: "smooth", block: "start" });
   }

@@ -30,6 +30,8 @@ Then open http://localhost:8000.
 | Blog | `blog.html` and `blog/*.html` | `/blog`, `/post/*` |
 | Farm & Products | `farm-products.html` | new |
 | Order request | `order-request.html` | new |
+| Track an order | `track-order.html` | new (linked only when the server is connected) |
+| News story | `story.html` | new (shows news and events published from the portal) |
 | Contact | `contact.html` | `/contact` |
 | Search results | `search.html` | — |
 
@@ -37,6 +39,7 @@ Then open http://localhost:8000.
 
 - `assets/css/style.css` — all styles (colors are defined at the top).
 - `assets/js/main.js` — menu, events calendar, gallery viewer, forms and search.
+- `assets/js/live.js` — Staff Login, news, events, page text and order tracking from the server.
 - `assets/js/search-index.js` — page text used by the search box.
 - `assets/img/` — photos and logo; `assets/docs/` — PDF documents.
 
@@ -59,16 +62,23 @@ customer ordering is not switched on yet and shows the order list to copy:
 
 The customer's list is kept in their own browser only (not on a server).
 
-## REAP Store (optional backend)
+## REAP platform: staff portal, orders and live news
 
-The `store/` folder is a small server that lets you manage the store without touching code: an admin panel to add, edit,
-hide and remove products with photos, order and payment tracking, and two chat assistants (one for you, one for customers
-on the website). The website works on its own without it. To connect it, put the server's address in
-`assets/js/store-config.js`. See [`store/README.md`](store/README.md) for setup, going online and costs.
+The `store/` folder is the server for the staff portal (farm, inventory, sales, programmes, finance, HR, approvals, reports,
+website news), online orders and the chat assistants. The website works on its own without it. While
+`assets/js/store-config.js` is empty, the Staff Login button, order tracking and live news stay hidden.
+
+- [Going live](docs/going-live.md): hosting, settings, connecting the website, first-day list
+- [Looking after the platform](docs/operations.md): backups, restoring, what to do when something goes wrong
+- [Server details](store/README.md)
+- Staff guide and paper forms: inside the portal menu (`store/portal/guide.html`, `forms.html`)
+
+Try it with invented records: `cd store && npm install && npm run demo`
 
 ## Connecting the forms
 
-The newsletter and contact forms are not connected to anything yet. To make them send email,
+With the server connected, contact messages arrive under Sales > Messages and newsletter sign-ups under Website content > Newsletter.
+Without it, the forms are not connected to anything. To make them send email,
 sign up for a form service (for example Formspree), then paste its endpoint URL into
 `FORM_ENDPOINT` at the top of `assets/js/main.js`.
 

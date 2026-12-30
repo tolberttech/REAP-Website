@@ -53,6 +53,8 @@ document.documentElement.classList.add("js");
   const today = new Date();
   let view = new Date(today.getFullYear(), today.getMonth(), 1);
 
+  let events = []; // filled by live.js when the REAP server is connected
+
   function render() {
     label.textContent = months[view.getMonth()] + " " + view.getFullYear();
     grid.innerHTML = "";
@@ -71,6 +73,12 @@ document.documentElement.classList.add("js");
       if (d.getMonth() !== view.getMonth()) el.classList.add("other");
       if (d.toDateString() === today.toDateString()) { el.classList.add("today"); el.setAttribute("aria-current", "date"); }
       el.textContent = d.getDate();
+      const key = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+      events.filter((e) => e.event_date === key).forEach((e) => {
+        const a = document.createElement("a");
+        a.className = "cal-event"; a.href = "story.html?id=" + e.id; a.textContent = e.title; a.title = e.title;
+        el.appendChild(a);
+      });
       grid.appendChild(el);
     }
   }
@@ -78,6 +86,7 @@ document.documentElement.classList.add("js");
   cal.querySelector(".cal-next").addEventListener("click", () => { view.setMonth(view.getMonth() + 1); render(); });
   cal.querySelector(".cal-today").addEventListener("click", () => { view = new Date(today.getFullYear(), today.getMonth(), 1); render(); });
   render();
+  window.REAP_CALENDAR = (list) => { events = list; render(); };
 })();
 
 /* ---------- Gallery lightbox ---------- */
@@ -140,6 +149,17 @@ document.documentElement.classList.add("js");
           if (!res.ok) { status.textContent = d.error || "Sorry, something went wrong. Please try again."; return; }
           form.reset(); status.textContent = okMsg;
         } catch (err) { status.textContent = "Sorry, we couldn't send that just now. Please try again or message us on WhatsApp."; }
+        return;
+      }
+      if (storeApi && form.getAttribute("data-form") === "newsletter") {
+        const email = form.querySelector('input[type="email"]').value.trim();
+        status.textContent = "Sending…";
+        try {
+          const res = await fetch(storeApi + "/api/public/subscribe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, name: ["first_name", "last_name"].map((n) => (form.elements[n] ? form.elements[n].value.trim() : "")).join(" ").trim() }) });
+          const d = await res.json().catch(() => ({}));
+          if (!res.ok) { status.textContent = d.error || "Sorry, something went wrong. Please try again."; return; }
+          form.reset(); status.textContent = okMsg;
+        } catch (err) { status.textContent = "Sorry, we couldn't send that just now. Please try again."; }
         return;
       }
       if (!FORM_ENDPOINT) {

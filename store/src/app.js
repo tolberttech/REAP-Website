@@ -1,5 +1,6 @@
 import express from "express";
 import multer from "multer";
+import compression from "compression";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -17,6 +18,10 @@ import { readAloud, purgeVoiceCache, listen } from "./chat/voice.js";
 import { runTurn, customerChatsToday, purgeOldChats, loadHistory } from "./chat/engine.js";
 import { listPending, resolvePending } from "./chat/admin-tools.js";
 import { parseToolCall } from "./chat/engine.js";
+
+import { portalRoutes, publicContent, firstAdmin, sendReminders } from "./portal/routes.js";
+import { backupIfDue } from "./portal/backup.js";
+import { purgeSessions } from "./portal/auth.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SESSION_MS = 12 * 3600_000;
@@ -40,6 +45,7 @@ export async function createApp(cfg) {
     db.prepare("INSERT INTO admin (id, password_hash, pw_version, updated_at) VALUES (1, ?, 1, ?)").run(hashPassword(pw), new Date().toISOString());
   }
   await seedProducts(db, cfg.dataDir);
+  firstAdmin(db, cfg);
   purgeOldChats(db); purgeVoiceCache(cfg.dataDir);
 
   const app = express();
@@ -138,6 +144,7 @@ export async function createApp(cfg) {
       res.json({ text: await listen({ llm, cfg, audio: req.body, type: req.headers["content-type"] }) });
     } catch (e) { next(e); }
   });
+  publicContent(publicApi, { db, limiter, ipKey, asyncJson });
   app.use("/api", publicApi);
   app.get("/api/health", (req, res) => res.json({ ok: true, chat: !!llm }));
 
@@ -272,7 +279,15 @@ export async function createApp(cfg) {
     } catch (e) { out.message = describeLlmError(e, "admin"); }
     return out;
   }));
+  app.use("/admin", (req, res, next) => (cfg.storeAdmin ? next() : res.redirect("/portal/")));
   app.use("/admin/api", adminApi);
+
+  /* ------------------------------ staff portal ------------------------------ */
+  const portal = portalRoutes({ db, cfg, limiter, ipKey, asyncJson });
+  app.use("/portal", compression());
+  app.use("/portal/api", portal.api);
+  app.use("/portal", portal.pages);
+  if (!cfg.serveSiteDir) app.get("/", (req, res) => res.redirect("/portal/"));
 
   /* ------------------------------ admin panel (static) ------------------------------ */
   app.use("/admin", (req, res, next) => {
@@ -283,8 +298,12 @@ export async function createApp(cfg) {
 
   /* ------------------------------ optional: also serve the website (previews) ------------------------------ */
   if (cfg.serveSiteDir) {
-    const blocked = /^\/(store|docs|\.git|node_modules)(\/|$)/i;
-    app.use((req, res, next) => (blocked.test(req.path) ? res.status(404).end() : next()), express.static(cfg.serveSiteDir, { dotfiles: "deny" }));
+    // Website and server on one address: the pages connect to this server without editing store-config.js.
+    app.get("/assets/js/store-config.js", (req, res) => res.type("js").set("Cache-Control", "no-cache").send("window.REAP_STORE = { api: location.origin };\n"));
+    // Only the public parts of the folder are ever served; everything else (this server's code and records included) is not reachable.
+    const dir = (d) => express.static(path.join(cfg.serveSiteDir, d), { dotfiles: "deny" });
+    app.use("/assets", dir("assets")); app.use("/blog", dir("blog"));
+    app.get(["/", "/:page"], (req, res, next) => { const page = req.params.page || "index.html"; if (!/^[a-z0-9-]+\.html$/.test(page)) return next(); res.sendFile(page, { root: cfg.serveSiteDir, dotfiles: "deny" }, (e) => e && next()); });
   }
 
   app.use("/api", (req, res) => res.status(404).json({ error: "Not found", code: "not_found" }));
@@ -292,14 +311,16 @@ export async function createApp(cfg) {
   // eslint-disable-next-line no-unused-vars
   app.use((err, req, res, next) => {
     if (err instanceof UserError) return res.status(err.status).json({ error: err.message, code: err.code });
-    if (err instanceof multer.MulterError) return res.status(400).json({ error: err.code === "LIMIT_FILE_SIZE" ? "That photo is too large. Please use one under 6 MB." : "The photo upload failed.", code: "bad_upload" });
+    if (err instanceof multer.MulterError) return res.status(400).json({ error: err.code === "LIMIT_FILE_SIZE" ? "That file is too large. Photos can be up to 6 MB and documents up to 8 MB." : "The upload failed.", code: "bad_upload" });
     if (err?.type === "entity.parse.failed" || err instanceof SyntaxError) return res.status(400).json({ error: "That request could not be read.", code: "bad_json" });
     if (err?.type === "entity.too.large") return res.status(413).json({ error: "That request is too large.", code: "too_large" });
     console.error("[store] unexpected error:", err);
     res.status(500).json({ error: "Something went wrong on our side. Please try again.", code: "server_error" });
   });
 
-  const purgeTimer = setInterval(() => { purgeOldChats(db); purgeVoiceCache(cfg.dataDir); }, 24 * 3600_000); purgeTimer.unref();
-  return { app, db, llm, close() { clearInterval(purgeTimer); try { db.close(); } catch { /* closed */ } } };
+  const daily = () => { purgeOldChats(db); purgeVoiceCache(cfg.dataDir); purgeSessions(db); };
+  const hourly = () => { for (const job of [() => sendReminders(db), () => cfg.autoBackup && backupIfDue(db, cfg)]) try { job(); } catch (e) { console.error("[store] scheduled job failed:", e.message); } };
+  const purgeTimer = setInterval(daily, 24 * 3600_000), hourTimer = setInterval(hourly, 3600_000), firstRun = setTimeout(hourly, 10_000); for (const t of [purgeTimer, hourTimer, firstRun]) t.unref();
+  return { app, db, llm, close() { clearInterval(purgeTimer); clearInterval(hourTimer); clearTimeout(firstRun); try { db.close(); } catch { /* closed */ } } };
 }
 export { normalizePhone };
