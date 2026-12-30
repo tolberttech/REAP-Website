@@ -186,12 +186,13 @@ test("accounts: the last administrator is protected, and switching someone off e
 });
 
 test("one address for website and portal: only public files are served, however the address is written", async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "reap-site-")); for (const [f, t] of [["index.html", "home"], ["contact.html", "contact"], ["assets/a.js", "js"], ["blog/b.html", "blog"], ["store/data/store.db", "SECRET"], ["README.md", "SECRET"], [".env", "SECRET"], ["docs/x.html", "SECRET"]]) { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), t); }
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "reap-site-")); for (const [f, t] of [["index.html", "home"], ["404.html", "lost"], ["contact.html", "contact"], ["assets/a.js", "js"], ["blog/b.html", "blog"], ["store/data/store.db", "SECRET"], ["README.md", "SECRET"], [".env", "SECRET"], ["docs/x.html", "SECRET"]]) { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), t); }
   const x = await startServer({ SERVE_SITE_DIR: root, AUTO_BACKUP: "0" });
   try {
     for (const [u, t] of [["/", "home"], ["/contact.html", "contact"], ["/assets/a.js", "js"], ["/blog/b.html", "blog"]]) assert.equal(await (await fetch(x.base + u)).text(), t);
     assert.match(await (await fetch(`${x.base}/assets/js/store-config.js`)).text(), /location\.origin/);
     for (const u of ["/store/data/store.db", "/%73tore/data/store.db", "//store/data/store.db", "/assets/%2e%2e/store/data/store.db", "/assets/..%2fstore/data/store.db", "/README.md", "/.env", "/%2eenv", "/docs/x.html", "/..%2fetc%2fpasswd"]) { const r = await fetch(x.base + u); assert.ok(!(await r.text()).includes("SECRET"), u); assert.ok(r.status >= 400, `${u} ${r.status}`); }
+    const lost = await fetch(`${x.base}/no-such-page`, { headers: { accept: "text/html" } }); assert.equal(lost.status, 404); assert.equal(await lost.text(), "lost"); assert.equal((await fetch(`${x.base}/api/nope`)).headers.get("content-type").includes("json"), true);
   } finally { await x.stop(); fs.rmSync(root, { recursive: true, force: true }); }
 });
 
