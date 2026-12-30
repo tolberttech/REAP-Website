@@ -257,7 +257,7 @@ export function options(db, u, id, q = "") {
   if (id === "users") return db.prepare("SELECT id, name AS label, role FROM users WHERE active = 1 ORDER BY name").all();
   if (id === "products") { if (!Object.values(COLLECTIONS).some((k) => can(u, k, "c") && k.fields.some((f) => f.type === "product"))) throw deny(); return db.prepare("SELECT id, name AS label FROM products WHERE archived_at IS NULL ORDER BY name").all(); }
   const c = collection(id), reads = canRead(u, c);
-  if (!reads && !Object.values(COLLECTIONS).some((k) => (can(u, k, "c") || can(u, k, "u")) && k.fields.some((f) => f.type === "ref" && f.to === id))) throw deny();
+  if (!reads && !Object.values(COLLECTIONS).some((k) => (can(u, k, "c") || can(u, k, "u")) && k.fields.some((f) => (f.type === "ref" && f.to === id) || (f.type === "lines" && id === "items")))) throw deny();
   if (!reads && c.private) throw deny();
   const s = reads ? scope(u, c) : { sql: "1", args: [] };
   return db.prepare(`SELECT t.* FROM ${c.table} t WHERE t.archived_at IS NULL AND ${s.sql} ORDER BY t.id DESC LIMIT 1000`).all(...s.args)

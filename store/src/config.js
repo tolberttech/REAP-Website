@@ -12,6 +12,7 @@ export function loadConfig(env = process.env) {
   const provider = env.CHAT_PROVIDER || (env.GRANDPA_API_KEY ? "grandpa" : "off");
   return {
     production,
+    demo: env.DEMO === "1", // practice copy: shows an "Example data" bar
     port: int(env.PORT, 8080),
     dataDir: path.resolve(env.DATA_DIR || path.join(here, "..", "data")),
     portalAdminEmail: (env.PORTAL_ADMIN_EMAIL || "admin@reapwestafrica.org").trim().toLowerCase(),
