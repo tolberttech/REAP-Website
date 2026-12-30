@@ -1,5 +1,5 @@
 /* Keeps the portal's screens on the phone so it opens without internet. Records are never stored here. */
-const CACHE = "reap-portal-v1", SHELL = ["./", "portal.css", "core.js", "views.js", "app.js", "manifest.webmanifest", "icon-192.png", "guide.html", "forms.html"];
+const CACHE = "reap-portal-v2", SHELL = ["./", "portal.css", "core.js", "views.js", "app.js", "manifest.webmanifest", "icon-192.png", "guide.html", "forms.html"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener("fetch", (e) => {

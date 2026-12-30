@@ -108,6 +108,11 @@ export function cleanInput(db, cfg, u, fields, input, partial = false) {
 const COUNT_IN = ["birth", "purchase", "transfer_in"], COUNT_OUT = ["death", "sale", "transfer_out"], FISH_OUT = ["mortality", "harvest", "sale", "transfer", "loss"];
 const animalsNow = (db, id, skip = 0) => db.prepare(`SELECT g.opening_count + COALESCE((SELECT SUM(CASE WHEN kind IN ('birth','purchase','transfer_in') THEN count WHEN kind IN ('death','sale','transfer_out') THEN -count ELSE 0 END) FROM p_livestock_events e WHERE e.group_id = g.id AND e.archived_at IS NULL AND e.id != ?), 0) AS n FROM p_animal_groups g WHERE g.id = ?`).get(skip, id).n;
 const fishNow = (db, id, skip = 0) => db.prepare(`SELECT b.stocked - COALESCE((SELECT SUM(count) FROM p_fish_events e WHERE e.batch_id = b.id AND e.archived_at IS NULL AND e.kind IN ('mortality','harvest','sale','transfer','loss') AND e.id != ?), 0) AS n FROM p_fish_batches b WHERE b.id = ?`).get(skip, id).n;
+/** After any change, the animals or fish left can't be fewer than none. */
+function checkHeads(db, id, r) {
+  const g = id === "livestock_events" ? r.group_id : id === "animal_groups" ? r.id : null, b = id === "fish_events" ? r.batch_id : id === "fish_batches" ? r.id : null;
+  if ((g && animalsNow(db, g) < 0) || (b && fishNow(db, b) < 0)) throw new UserError("This change would leave fewer than zero animals, because later deaths, sales or transfers depend on it. Correct those records first.", 409, "count");
+}
 const isMinor = (band) => ["0-5", "6-12", "13-17"].includes(band);
 const order = (a, b, m) => { if (a && b && b < a) throw new UserError(m); };
 
@@ -179,7 +184,7 @@ const ON_ACTION = {
     const done = ls.every((l) => l.received >= l.qty - 1e-9); notify(db, { roles: ["finance"], text: `${r.code}: goods ${done ? "received" : "partly received"}. A supplier bill may be due.`, link: `purchase_orders/${r.id}` });
     return { status: done ? "received" : "part_received" };
   },
-  "beneficiaries.anonymise": ({ db, cfg, r }) => { db.prepare("UPDATE p_beneficiaries SET name = 'Removed', phone = NULL, guardian = NULL, notes = NULL, community = NULL, photo_consent = 0 WHERE id = ?").run(r.id); db.prepare("DELETE FROM audit_log WHERE entity = 'beneficiaries' AND entity_id = ? AND action = 'update'").run(String(r.id)); deleteAttachments(db, cfg, "beneficiaries", r.id); },
+  "beneficiaries.anonymise": ({ db, cfg, r }) => { db.prepare("UPDATE p_beneficiaries SET name = 'Removed', phone = NULL, guardian = NULL, notes = NULL, community = NULL, photo_consent = 0 WHERE id = ?").run(r.id); db.prepare("UPDATE audit_log SET detail = '' WHERE entity = 'beneficiaries' AND entity_id = ?").run(String(r.id)); deleteAttachments(db, cfg, "beneficiaries", r.id); },
   "posts.publish": ({ db, r }) => { if (r.shows_people && !r.consent_ok) throw new UserError("This names or shows people. Confirm that everyone gave permission before publishing."); db.prepare("UPDATE p_posts SET published_at = ? WHERE id = ?").run(now(), r.id); },
 };
 /** Notes, and any reason typed in, stay private to people who can open the record. */
@@ -218,13 +223,15 @@ function shape(db, u, c, r, { full = false } = {}) {
     if (f.type === "ref") out._labels[f.name] = refLabel(db, f.to, v); else if (f.type === "user") out._labels[f.name] = userName(db, v); else if (f.type === "product") out._labels[f.name] = db.prepare("SELECT name FROM products WHERE id = ?").get(v)?.name || "";
   }
   if (COMPUTE[c.id]) Object.assign(out, COMPUTE[c.id](db, r));
-  out._can = { edit: canEdit(u, c, r), archive: can(u, c, "a") && !c.posted, actions: allowedActions(u, c, r) };
+  out._can = { edit: canEdit(u, c, r), archive: can(u, c, "a") && !c.posted, actions: allowedActions(db, u, c, r) };
   return out;
 }
 const canEdit = (u, c, r) => can(u, c, "u") && !c.posted && !r.archived_at && !(c.lock || []).includes(r.status);
-function allowedActions(u, c, r) {
+/** Someone may decide if their role does, or, as a stand-in, when the person who normally decides entered the record themselves. */
+const decides = (db, u, a, r) => (a.roles || []).includes(u.role) || (!!a.backup?.includes(u.role) && a.roles.includes(db.prepare("SELECT role FROM users WHERE id = ?").get(r.created_by)?.role));
+function allowedActions(db, u, c, r) {
   if (r.archived_at || !canRead(u, c)) return [];
-  return Object.entries(c.actions || {}).filter(([, a]) => a.from.includes(r.status) && ((a.roles || []).includes(u.role) || (a.own && isOwn(u, c, r))) && !(a.notSelf && r.created_by === u.id)).map(([k]) => k);
+  return Object.entries(c.actions || {}).filter(([, a]) => a.from.includes(r.status) && (decides(db, u, a, r) || (a.own && isOwn(u, c, r))) && !(a.notSelf && r.created_by === u.id)).map(([k]) => k);
 }
 
 /* ------------------------------ reading ------------------------------ */
@@ -268,7 +275,7 @@ export function options(db, u, id, q = "") {
 const APPROVE_KEYS = ["approve", "publish"], WAITING = ["submitted", "pending"];
 function tellApprovers(db, u, c, r) {
   if (!WAITING.includes(r.status)) return;
-  const roles = new Set(APPROVE_KEYS.flatMap((k) => c.actions?.[k]?.roles || []));
+  const roles = new Set(APPROVE_KEYS.flatMap((k) => { const a = c.actions?.[k]; return [...(a?.roles || []), ...(a?.backup && a.roles.includes(u.role) ? a.backup : [])]; }));
   if (roles.size) notify(db, { roles: [...roles], except: u.id, text: `${c.one} awaiting your decision: ${labelOf(db, c, r)}`, link: `${c.id}/${r.id}` });
 }
 function unique(e, c) { if (/UNIQUE constraint failed/.test(e.message)) return new UserError(`That ${c.one.toLowerCase()} is already recorded.`, 409, "duplicate"); return e; }
@@ -300,12 +307,15 @@ export function update(db, cfg, u, id, rid, input) {
     const r = fetchRow(db, u, c, rid);
     if (!canEdit(u, c, r)) throw new UserError("This record is locked and can't be edited now.", 409, "locked");
     if (input?._updated_at && input._updated_at !== r.updated_at) throw new UserError("Someone else changed this record while you were editing. Close it, open it again and redo your change.", 409, "conflict");
-    const v = cleanInput(db, cfg, u, c.fields, input, true);
+    // A link that isn't being changed stays valid even if what it points to was archived since.
+    const same = (f) => ["ref", "user", "product"].includes(f.type) && r[f.name] !== null && String(input?.[f.name]) === String(r[f.name]);
+    const v = cleanInput(db, cfg, u, c.fields.filter((f) => !same(f)), input, true);
     for (const f of c.fields) if (f.fixed && v[f.name] !== undefined && v[f.name] !== r[f.name]) throw new UserError(`${f.label} can't be changed after saving.`);
     const full = Object.fromEntries(c.fields.map((f) => [f.name, v[f.name] === undefined ? r[f.name] : v[f.name]]));
     CHECK[id]?.({ db, u, v: full, prev: r });
     const changed = c.fields.filter((f) => !f.system && full[f.name] !== r[f.name]); if (!changed.length) return;
     try { db.prepare(`UPDATE ${c.table} SET ${changed.map((f) => `${qid(f.name)} = ?`).join(", ")}, updated_by = ?, updated_at = ? WHERE id = ?`).run(...changed.map((f) => full[f.name]), u.id, now(), r.id); } catch (e) { throw unique(e, c); }
+    checkHeads(db, id, r); checkHeads(db, id, full);
     if (id === "items") syncProduct(db, { ...r, ...full });
     if (id === "tasks" && full.assignee && full.assignee !== r.assignee) notify(db, { users: [full.assignee], except: u.id, text: `New task: ${full.title}, due ${full.due}`, link: `tasks/${r.id}` });
     audit(db, actorName(u), "update", id, r.id, Object.fromEntries(changed.map((f) => [f.label, f.private || f.type === "long" || f.type === "lines" ? "changed" : [r[f.name], full[f.name]]])));
@@ -319,14 +329,14 @@ export function setArchived(db, u, id, rid, on) {
     if (on && id === "items" && balance(db, r.id) !== 0) throw new UserError("This item still has stock. Issue or correct it to zero first.");
     if (on && r.status === "approved" && r.item_id && id === "harvests") throw new UserError("This harvest is already in stock. Reverse the stock movement instead.");
     try { db.prepare(`UPDATE ${c.table} SET archived_at = ?, updated_by = ?, updated_at = ? WHERE id = ?`).run(on ? now() : null, u.id, now(), r.id); } catch (e) { throw unique(e, c); }
-    audit(db, actorName(u), on ? "archive" : "restore", id, r.id, ""); return { ok: true };
+    checkHeads(db, id, r); audit(db, actorName(u), on ? "archive" : "restore", id, r.id, ""); return { ok: true };
   });
 }
 export function act(db, cfg, u, id, rid, name, body = {}) {
   const c = collection(id); need(u, c, "r"); const a = Object.hasOwn(c.actions || {}, name) ? c.actions[name] : null; if (!a) throw notFound("That step was not found.");
   tx(db, () => {
     const r = fetchRow(db, u, c, rid);
-    if (!allowedActions(u, c, r).includes(name)) {
+    if (!allowedActions(db, u, c, r).includes(name)) {
       if (a.notSelf && r.created_by === u.id && a.from.includes(r.status)) throw new UserError("You entered this record, so someone else has to approve it.", 403, "self_approval");
       if (!a.from.includes(r.status)) throw new UserError("This record has already moved on. Refresh to see its current state.", 409, "conflict"); throw deny();
     }
@@ -345,9 +355,9 @@ export function act(db, cfg, u, id, rid, name, body = {}) {
 export function approvals(db, u) {
   const out = [];
   for (const c of Object.values(COLLECTIONS)) for (const k of APPROVE_KEYS) {
-    const a = c.actions?.[k]; if (!a?.roles?.includes(u.role) || !canRead(u, c)) continue; const from = a.from.filter((s) => WAITING.includes(s) || s === "done"); if (!from.length) continue;
+    const a = c.actions?.[k]; if (!(a?.roles?.includes(u.role) || a?.backup?.includes(u.role)) || !canRead(u, c)) continue; const from = a.from.filter((s) => WAITING.includes(s) || s === "done"); if (!from.length) continue;
     const s = scope(u, c);
-    for (const r of db.prepare(`SELECT t.* FROM ${c.table} t WHERE t.archived_at IS NULL AND t.status IN (${from.map(() => "?").join(",")}) AND ${s.sql} ORDER BY t.id LIMIT 200`).all(...from, ...s.args)) out.push({ collection: c.id, type: c.one, id: r.id, code: r.code, title: labelOf(db, c, r), by: userName(db, r.created_by), at: r.created_at, own: a.notSelf && r.created_by === u.id, amount: r.amount ? `${r.currency} ${r.amount.toFixed(2)}` : c.id.startsWith("purchase") ? `${r.currency} ${lineTotal(r.lines).toFixed(2)}` : r.qty ? `${r.qty} ${r.unit || ""}` : "" });
+    for (const r of db.prepare(`SELECT t.* FROM ${c.table} t WHERE t.archived_at IS NULL AND t.status IN (${from.map(() => "?").join(",")}) AND ${s.sql} ORDER BY t.id LIMIT 200`).all(...from, ...s.args)) if (decides(db, u, a, r)) out.push({ collection: c.id, type: c.one, id: r.id, code: r.code, title: labelOf(db, c, r), by: userName(db, r.created_by), at: r.created_at, own: a.notSelf && r.created_by === u.id, amount: r.amount ? `${r.currency} ${r.amount.toFixed(2)}` : c.id.startsWith("purchase") ? `${r.currency} ${lineTotal(r.lines).toFixed(2)}` : r.qty ? `${r.qty} ${r.unit || ""}` : "" });
   }
   return out;
 }

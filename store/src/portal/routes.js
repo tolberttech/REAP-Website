@@ -137,7 +137,7 @@ export function portalRoutes({ db, cfg, limiter, ipKey, asyncJson }) {
     });
     if (done) orders.confirmPayment(db, req.params.ref, {}, { actor }); return { order: full(req.params.ref) };
   }));
-  api.post("/orders/:ref/payment/confirm", need("pay"), asyncJson((req) => { orders.confirmPayment(db, req.params.ref, { note: String(req.body?.note || "") }, { actor: rec.actorName(req.user) }); return { order: full(req.params.ref) }; }));
+  api.post("/orders/:ref/payment/confirm", need("pay"), asyncJson((req) => { const o = orders.getOrder(db, req.params.ref); if (o.status === "received" || o.needs_quote) throw new UserError("Confirm the order and its total first."); orders.confirmPayment(db, req.params.ref, { note: String(req.body?.note || "") }, { actor: rec.actorName(req.user) }); return { order: full(req.params.ref) }; }));
   api.post("/orders/:ref/payment/reject", need("pay"), asyncJson((req) => { orders.rejectPayment(db, req.params.ref, String(req.body?.reason || ""), { actor: rec.actorName(req.user) }); return { order: full(req.params.ref) }; }));
   api.post("/orders/:ref/refunded", need("refund"), asyncJson((req) => { orders.markRefunded(db, req.params.ref, { actor: rec.actorName(req.user) }); return { order: full(req.params.ref) }; }));
   api.get("/products", need("read"), asyncJson((req) => ({ products: products.listAdmin(db, { q: String(req.query.q || ""), archived: req.query.archived === "1" }), categories: getSettings(db).categories })));

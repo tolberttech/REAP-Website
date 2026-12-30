@@ -13,8 +13,8 @@ const cur = (opt = {}) => sel("currency", "Currency", [["USD", "USD"], ["LRD", "
 const today = { required: true, default: "today" };
 
 const REVIEW = (roles) => ({
-  approve: { label: "Approve", from: ["submitted"], to: "approved", roles, notSelf: true },
-  return: { label: "Send back", from: ["submitted"], to: "returned", roles, note: true, danger: true },
+  approve: { label: "Approve", from: ["submitted"], to: "approved", roles, backup: ["ed"], notSelf: true },
+  return: { label: "Send back", from: ["submitted"], to: "returned", roles, backup: ["ed"], note: true, danger: true },
   resubmit: { label: "Submit again", from: ["returned"], to: "submitted", own: true },
 });
 const REVIEW_STATUS = [["submitted", "Awaiting review", "amber"], ["approved", "Approved", "green"], ["returned", "Sent back", "red"]];
@@ -172,7 +172,7 @@ export const COLLECTIONS = {
   leave_requests: { module: "hr", label: "Leave", one: "Leave request", code: "LV", title: "kind", list: ["created_by", "kind", "from_date", "to_date", "days", "status"], ownCols: ["created_by"], initial: "submitted", lock: ["submitted", "approved", "rejected", "cancelled"], computed: { days: "Days" },
     acc: { board: null, ed: "rcx", hr: "rcx", admin: "oc", farm_manager: "oc", field: "oc", sales: "oc", store: "oc", finance: "oc", programme: "oc", me: "oc" },
     statuses: [["submitted", "Awaiting approval", "amber"], ["approved", "Approved", "green"], ["rejected", "Not approved", "red"], ["cancelled", "Cancelled", ""]],
-    actions: { approve: { label: "Approve", from: ["submitted"], to: "approved", roles: ["ed"], notSelf: true, note: "optional" }, reject: { label: "Do not approve", from: ["submitted"], to: "rejected", roles: ["ed"], note: true, danger: true }, cancel: { label: "Cancel request", from: ["submitted"], to: "cancelled", own: true } },
+    actions: { approve: { label: "Approve", from: ["submitted"], to: "approved", roles: ["ed"], backup: ["hr"], notSelf: true, note: "optional" }, reject: { label: "Do not approve", from: ["submitted"], to: "rejected", roles: ["ed"], backup: ["hr"], note: true, danger: true }, cancel: { label: "Cancel request", from: ["submitted"], to: "cancelled", own: true } },
     fields: [sel("kind", "Type of leave", ["annual", "sick", "family", "study", "unpaid"], req), date("from_date", "First day", req), date("to_date", "Last day", req), long("reason", "Reason")] },
 
   /* ------------------------------ website content ------------------------------ */
